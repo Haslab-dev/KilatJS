@@ -13,74 +13,88 @@ export interface SwaggerOptions {
  */
 export const swagger = (app: KilatJS, options: SwaggerOptions = {}): Middleware => {
     const swaggerPath = options.path ?? "/docs";
+    const jsonPath = `${swaggerPath}/json`;
     const title = options.title ?? "KilatJS API Documentation";
     const version = options.version ?? "1.0.0";
     const description = options.description ?? "API Documentation for KilatJS";
 
+    let cachedJson: string | null = null;
+    let cachedRouteCount = -1;
+    let cachedHtml: string | null = null;
+
     return async (ctx, next) => {
-        const url = new URL(ctx.request.url);
-        
+        const rawUrl = ctx.request.url;
+        const pathStart = rawUrl.charCodeAt(0) === 47 ? 0 : rawUrl.indexOf("/", 8);
+        const qIdx = rawUrl.indexOf("?", pathStart);
+        const pathname = qIdx === -1 ? rawUrl.slice(pathStart) : rawUrl.slice(pathStart, qIdx);
+
         // Handle Swagger JSON request
-        if (url.pathname === `${swaggerPath}/json`) {
+        if (pathname === jsonPath) {
             const routes = app.getRoutes();
-            const paths: any = {};
+            if (cachedJson === null || cachedRouteCount !== routes.length) {
+                const paths: any = {};
 
-            routes.forEach(route => {
-                // Skip the swagger routes themselves
-                if (route.path.startsWith(swaggerPath)) return;
+                routes.forEach(route => {
+                    // Skip the swagger routes themselves
+                    if (route.path.startsWith(swaggerPath)) return;
 
-                const path = route.path.replace(/:([^\/]+)/g, "{$1}");
-                if (!paths[path]) paths[path] = {};
+                    const path = route.path.replace(/:([^\/]+)/g, "{$1}");
+                    if (!paths[path]) paths[path] = {};
 
-                const method = route.method.toLowerCase();
-                const routeOpts = route.options || {};
+                    const method = route.method.toLowerCase();
+                    const routeOpts = route.options || {};
 
-                paths[path][method === 'all' ? 'get' : method] = {
-                    summary: routeOpts.summary || `${route.method} ${route.path}`,
-                    description: routeOpts.description || "",
-                    tags: routeOpts.tags || [],
-                    parameters: route.paramNames.map(name => ({
-                        name,
-                        in: "path",
-                        required: true,
-                        schema: { type: "string" }
-                    })),
-                    responses: {
-                        "200": {
-                            description: "Successful response",
-                            content: {
-                                "application/json": {
-                                    schema: routeOpts.response ? 
-                                        ({ type: "object", properties: mapTypeToSwagger(routeOpts.response) }) : 
-                                        ({ type: "object" })
+                    paths[path][method === 'all' ? 'get' : method] = {
+                        summary: routeOpts.summary || `${route.method} ${route.path}`,
+                        description: routeOpts.description || "",
+                        tags: routeOpts.tags || [],
+                        parameters: route.paramNames.map(name => ({
+                            name,
+                            in: "path",
+                            required: true,
+                            schema: { type: "string" }
+                        })),
+                        responses: {
+                            "200": {
+                                description: "Successful response",
+                                content: {
+                                    "application/json": {
+                                        schema: routeOpts.response ?
+                                            ({ type: "object", properties: mapTypeToSwagger(routeOpts.response) }) :
+                                            ({ type: "object" })
+                                    }
                                 }
                             }
-                        }
-                    },
-                    ...(routeOpts.body && (method === 'post' || method === 'put' || method === 'patch') ? {
-                        requestBody: {
-                            content: {
-                                "application/json": {
-                                    schema: { type: "object", properties: mapTypeToSwagger(routeOpts.body) }
+                        },
+                        ...(routeOpts.body && (method === 'post' || method === 'put' || method === 'patch') ? {
+                            requestBody: {
+                                content: {
+                                    "application/json": {
+                                        schema: { type: "object", properties: mapTypeToSwagger(routeOpts.body) }
+                                    }
                                 }
                             }
-                        }
-                    } : {})
-                };
-            });
+                        } : {})
+                    };
+                });
 
-            return new Response(JSON.stringify({
-                openapi: "3.0.0",
-                info: { title, version, description },
-                paths
-            }), {
+                cachedJson = JSON.stringify({
+                    openapi: "3.0.0",
+                    info: { title, version, description },
+                    paths
+                });
+                cachedRouteCount = routes.length;
+            }
+
+            return new Response(cachedJson, {
                 headers: { "Content-Type": "application/json" }
             });
         }
 
         // Handle Swagger UI HTML request
-        if (url.pathname === swaggerPath) {
-            const html = `
+        if (pathname === swaggerPath) {
+            if (cachedHtml === null) {
+                cachedHtml = `
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -117,7 +131,8 @@ export const swagger = (app: KilatJS, options: SwaggerOptions = {}): Middleware 
     </script>
 </body>
 </html>`;
-            return new Response(html, {
+            }
+            return new Response(cachedHtml, {
                 headers: { "Content-Type": "text/html" }
             });
         }

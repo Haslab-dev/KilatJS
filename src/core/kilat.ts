@@ -1,16 +1,65 @@
 import { Middleware, RouteContext, ServerGlobalState } from "./types";
 
 /**
- * Handler function type for standalone API
+ * Standard Schema V1 interface (compatible with Zod, Valibot, ArkType, TypeBox, etc.)
  */
-export type Handler<TBody = any, TResponse = any> = (ctx: RouteContext) => TResponse | Promise<TResponse>;
+export interface StandardSchemaV1<Input = unknown, Output = Input> {
+    readonly "~standard": {
+        readonly version: 1;
+        readonly vendor: string;
+        readonly validate: (value: unknown) =>
+            | { readonly value: Output; readonly issues?: undefined }
+            | { readonly issues: ReadonlyArray<{ readonly message: string; readonly path?: ReadonlyArray<unknown> }> }
+            | Promise<
+                  | { readonly value: Output; readonly issues?: undefined }
+                  | { readonly issues: ReadonlyArray<{ readonly message: string; readonly path?: ReadonlyArray<unknown> }> }
+              >;
+    };
+}
 
-export interface RouteOptions {
-    body?: any;
+/**
+ * Infer path parameter keys from route path string (e.g. "/users/:id/posts/[postId]")
+ */
+export type ExtractParams<Path extends string> =
+    Path extends `${string}:${infer Param}/${infer Rest}`
+        ? { [K in Param | keyof ExtractParams<`/${Rest}`>]: string }
+        : Path extends `${string}:${infer Param}`
+            ? { [K in Param]: string }
+            : Path extends `${string}[${infer Param}]/${infer Rest}`
+                ? { [K in Param | keyof ExtractParams<`/${Rest}`>]: string }
+                : Path extends `${string}[${infer Param}]`
+                    ? { [K in Param]: string }
+                    : Record<string, string>;
+
+export type TypedContext<
+    Path extends string = string,
+    TBody = any
+> = KilatContext<ExtractParams<Path>, TBody>;
+
+export type Handler<
+    TParams extends Record<string, string> = Record<string, string>,
+    TBody = any,
+    TResponse = any
+> = (ctx: KilatContext<TParams, TBody>) => TResponse | Promise<TResponse>;
+
+export type ErrorHandler = (error: unknown, ctx: RouteContext) => Response | Promise<Response>;
+
+export interface RouteOptions<TBody = any> {
+    body?: StandardSchemaV1<unknown, TBody> | any;
+    query?: StandardSchemaV1<unknown, any>;
+    params?: StandardSchemaV1<unknown, any>;
+    parseBody?: boolean;
     response?: any;
     summary?: string;
     description?: string;
     tags?: string[];
+}
+
+export interface WebSocketHandlers<T = any> {
+    open?: (ws: any) => void | Promise<void>;
+    message: (ws: any, message: string | Buffer) => void | Promise<void>;
+    close?: (ws: any, code: number, reason: string) => void | Promise<void>;
+    drain?: (ws: any) => void | Promise<void>;
 }
 
 interface CompiledRoute {
@@ -19,15 +68,22 @@ interface CompiledRoute {
     normalizedPath: string;
     pattern: RegExp;
     paramNames: string[];
-    handler: Handler;
+    handler: Handler<any, any, any>;
     middlewares: Middleware[];
     options?: RouteOptions;
+    shouldParseBody: boolean;
+    bodySchema: StandardSchemaV1 | null;
+    querySchema: StandardSchemaV1 | null;
+    paramsSchema: StandardSchemaV1 | null;
+    zeroArg: boolean;
 }
 
 interface TrieNode {
     staticChildren: Map<string, TrieNode> | null;
     paramChild: TrieNode | null;
     paramName: string | null;
+    wildcardChild: TrieNode | null;
+    catchAllRoute: CompiledRoute | null;
     route: CompiledRoute | null;
 }
 
@@ -36,30 +92,43 @@ function createTrieNode(): TrieNode {
         staticChildren: null,
         paramChild: null,
         paramName: null,
+        wildcardChild: null,
+        catchAllRoute: null,
         route: null,
     };
 }
 
 const EMPTY_PARAMS: Record<string, string> = {};
 
+function isStandardSchema(val: unknown): val is StandardSchemaV1 {
+    return val !== null && typeof val === "object" && "~standard" in val;
+}
+
 /**
- * Lightweight RouteContext with lazy query & state allocation
+ * Lightweight RouteContext with lazy query, state, headers, and response helpers
  */
-class KilatContext implements RouteContext {
+export class KilatContext<
+    TParams extends Record<string, string> = Record<string, string>,
+    TBody = any
+> implements RouteContext<TParams, TBody> {
     request: Request;
-    params: Record<string, string>;
+    params: TParams;
+    body: TBody;
     private _query: URLSearchParams | undefined;
     private _state: ServerGlobalState | undefined;
+    private _status: number | undefined;
+    private _headers: Headers | undefined;
 
-    constructor(request: Request, params: Record<string, string> = EMPTY_PARAMS) {
+    constructor(request: Request, params: TParams = EMPTY_PARAMS as TParams, body: TBody = undefined as TBody) {
         this.request = request;
         this.params = params;
+        this.body = body;
     }
 
     get query(): URLSearchParams {
         if (this._query !== undefined) return this._query;
         const url = this.request.url;
-        const qIdx = url.indexOf('?');
+        const qIdx = url.indexOf("?");
         return (this._query = new URLSearchParams(qIdx === -1 ? "" : url.slice(qIdx + 1)));
     }
 
@@ -70,11 +139,85 @@ class KilatContext implements RouteContext {
     set state(val: ServerGlobalState) {
         this._state = val;
     }
+
+    status(code: number): void {
+        this._status = code;
+    }
+
+    header(name: string, value: string): void {
+        if (this._headers === undefined) {
+            this._headers = new Headers();
+        }
+        this._headers.set(name, value);
+    }
+
+    json(data: any, status?: number): Response {
+        const s = status ?? this._status ?? 200;
+        if (this._headers === undefined) {
+            return s === 200 ? Response.json(data) : Response.json(data, { status: s });
+        }
+        const headers = new Headers(this._headers);
+        if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json;charset=utf-8");
+        return new Response(JSON.stringify(data), { status: s, headers });
+    }
+
+    text(data: string, status?: number): Response {
+        const s = status ?? this._status ?? 200;
+        if (this._headers === undefined) {
+            return new Response(data, s === 200 ? TEXT_INIT : { status: s, headers: TEXT_HEADERS });
+        }
+        const headers = new Headers(this._headers);
+        if (!headers.has("Content-Type")) headers.set("Content-Type", "text/plain;charset=utf-8");
+        return new Response(data, { status: s, headers });
+    }
+
+    html(data: string, status?: number): Response {
+        const s = status ?? this._status ?? 200;
+        if (this._headers === undefined) {
+            return new Response(data, s === 200 ? HTML_INIT : { status: s, headers: HTML_HEADERS });
+        }
+        const headers = new Headers(this._headers);
+        if (!headers.has("Content-Type")) headers.set("Content-Type", "text/html;charset=utf-8");
+        return new Response(data, { status: s, headers });
+    }
+
+    redirect(url: string, status: number = 302): Response {
+        return Response.redirect(url, status);
+    }
+
+    /** Apply any ctx.status() / ctx.header() overrides to an implicit return value */
+    _finalize(result: unknown): Response {
+        if (result instanceof Response) {
+            if (this._headers !== undefined || this._status !== undefined) {
+                const headers = new Headers(result.headers);
+                this._headers?.forEach((v, k) => headers.set(k, v));
+                return new Response(result.body, {
+                    status: this._status ?? result.status,
+                    statusText: result.statusText,
+                    headers,
+                });
+            }
+            return result;
+        }
+        if (result === undefined) {
+            return new Response(undefined, {
+                status: this._status ?? 200,
+                headers: this._headers ?? JSON_HEADERS,
+            });
+        }
+        return this.json(result);
+    }
 }
 
-const JSON_INIT: ResponseInit = { headers: { "Content-Type": "application/json" } };
-const NOT_FOUND_INIT: ResponseInit = { status: 404, headers: { "Content-Type": "application/json" } };
-const ERROR_INIT: ResponseInit = { status: 500, headers: { "Content-Type": "application/json" } };
+const JSON_HEADERS = { "Content-Type": "application/json" };
+const TEXT_HEADERS = { "Content-Type": "text/plain;charset=utf-8" };
+const HTML_HEADERS = { "Content-Type": "text/html;charset=utf-8" };
+const JSON_INIT: ResponseInit = { headers: JSON_HEADERS };
+const TEXT_INIT: ResponseInit = { headers: TEXT_HEADERS };
+const HTML_INIT: ResponseInit = { headers: HTML_HEADERS };
+const NOT_FOUND_INIT: ResponseInit = { status: 404, headers: JSON_HEADERS };
+const ERROR_INIT: ResponseInit = { status: 500, headers: JSON_HEADERS };
+const BAD_REQUEST_INIT: ResponseInit = { status: 400, headers: JSON_HEADERS };
 
 function toResponse(result: unknown): Response {
     if (result instanceof Response) return result;
@@ -96,9 +239,30 @@ function toMiddlewareErrorResponse(error: any): Response {
     );
 }
 
+function validationErrorResponse(issues: ReadonlyArray<{ message: string; path?: ReadonlyArray<unknown> }>): Response {
+    return Response.json({ error: "Validation failed", issues }, BAD_REQUEST_INIT);
+}
+
+function joinPaths(prefix: string, path: string): string {
+    const cleanPrefix = prefix === "/" ? "" : prefix.replace(/\/+$/, "");
+    const cleanPath = path === "/" ? "" : (path.startsWith("/") ? path : `/${path}`);
+    return cleanPrefix + cleanPath || "/";
+}
+
+function normalizePath(path: string): string {
+    return path.replace(/\[([^\]]+)\]/g, ":$1");
+}
+
+function isDynamicPath(normalizedPath: string): boolean {
+    return normalizedPath.includes(":") || normalizedPath.includes("*");
+}
+
 export class KilatJS {
     private routes: CompiledRoute[] = [];
     private globalMiddlewares: Middleware[] = [];
+    private errorHandler: ErrorHandler | null = null;
+    private notFoundHandler: Handler | null = null;
+    private wsRoutes = new Map<string, WebSocketHandlers>();
 
     // Per-method O(1) static route maps
     private staticGet = new Map<string, CompiledRoute>();
@@ -122,8 +286,59 @@ export class KilatJS {
     /**
      * Use a global middleware
      */
-    use(middleware: Middleware) {
+    use(middleware: Middleware): this {
         this.globalMiddlewares.push(middleware);
+        return this;
+    }
+
+    /**
+     * Register a global error handler
+     */
+    onError(handler: ErrorHandler): this {
+        this.errorHandler = handler;
+        return this;
+    }
+
+    /**
+     * Register a custom 404 Not Found handler
+     */
+    notFound(handler: Handler): this {
+        this.notFoundHandler = handler;
+        return this;
+    }
+
+    /**
+     * Group routes under a shared path prefix
+     */
+    group(prefix: string, callback: (app: KilatJS) => void): this {
+        const sub = new KilatJS();
+        callback(sub);
+        return this.route(prefix, sub);
+    }
+
+    /**
+     * Mount a sub-application under a prefix
+     */
+    route(prefix: string, subApp: KilatJS): this {
+        for (const r of subApp.routes) {
+            const fullPath = joinPaths(prefix, r.path);
+            const combinedMiddlewares = [...subApp.globalMiddlewares, ...r.middlewares];
+            const args: Array<Middleware | Handler | RouteOptions> = [...combinedMiddlewares];
+            if (r.options) args.push(r.options);
+            args.push(r.handler);
+            this.register(r.method, fullPath, args);
+        }
+        for (const [wsPath, wsHandlers] of subApp.wsRoutes) {
+            this.ws(joinPaths(prefix, wsPath), wsHandlers);
+        }
+        return this;
+    }
+
+    /**
+     * Register a WebSocket endpoint (uses Bun's native WebSocket engine)
+     */
+    ws(path: string, handlers: WebSocketHandlers): this {
+        this.wsRoutes.set(normalizePath(path), handlers);
         return this;
     }
 
@@ -160,16 +375,24 @@ export class KilatJS {
 
     private insertTrie(root: TrieNode, normalizedPath: string, route: CompiledRoute) {
         let cur = root;
-        let start = 1; // skip leading '/'
+        let start = 1;
         const len = normalizedPath.length;
 
         while (start <= len) {
             if (start === len && len === 1) break;
-            const slash = normalizedPath.indexOf('/', start);
+            const slash = normalizedPath.indexOf("/", start);
             const end = slash === -1 ? len : slash;
             const seg = normalizedPath.slice(start, end);
 
-            if (seg.charCodeAt(0) === 58) { // ':'
+            if (seg === "**") {
+                cur.catchAllRoute = route;
+                return;
+            } else if (seg === "*") {
+                if (cur.wildcardChild === null) {
+                    cur.wildcardChild = createTrieNode();
+                }
+                cur = cur.wildcardChild;
+            } else if (seg.charCodeAt(0) === 58) { // ':'
                 const paramName = seg.slice(1);
                 if (cur.paramChild === null) {
                     cur.paramChild = createTrieNode();
@@ -195,77 +418,125 @@ export class KilatJS {
         cur.route = route;
     }
 
-    private matchTrie(root: TrieNode, path: string, ctx: KilatContext): CompiledRoute | null {
-        let cur = root;
-        let params: Record<string, string> | undefined;
-        let start = 1; // skip leading '/'
+    private matchTrie(
+        node: TrieNode,
+        path: string,
+        start: number,
+        params: Record<string, string> | undefined
+    ): { route: CompiledRoute; params: Record<string, string> | undefined } | null {
         const len = path.length;
+        if (start > len || (start === len && len === 1)) {
+            if (node.route !== null) return { route: node.route, params };
+            if (node.catchAllRoute !== null) return { route: node.catchAllRoute, params };
+            return null;
+        }
 
-        while (start <= len) {
-            if (start === len && len === 1) break;
-            const slash = path.indexOf('/', start);
-            const end = slash === -1 ? len : slash;
-            const seg = path.slice(start, end);
+        const slash = path.indexOf("/", start);
+        const end = slash === -1 ? len : slash;
+        const seg = path.slice(start, end);
+        const nextStart = slash === -1 ? len + 1 : slash + 1;
 
-            const nextStatic = cur.staticChildren !== null ? cur.staticChildren.get(seg) : undefined;
+        // 1. Try static child
+        if (node.staticChildren !== null) {
+            const nextStatic = node.staticChildren.get(seg);
             if (nextStatic !== undefined) {
-                cur = nextStatic;
-            } else if (cur.paramChild !== null) {
-                if (params === undefined) params = {};
-                params[cur.paramName!] = seg;
-                cur = cur.paramChild;
-            } else {
-                return null;
+                const res = this.matchTrie(nextStatic, path, nextStart, params);
+                if (res !== null) return res;
             }
-
-            if (slash === -1) break;
-            start = slash + 1;
         }
 
-        if (cur.route !== null) {
-            if (params !== undefined) {
-                ctx.params = params;
-            }
-            return cur.route;
+        // 2. Try param child
+        if (node.paramChild !== null) {
+            const nextParams = params ?? {};
+            nextParams[node.paramName!] = seg;
+            const res = this.matchTrie(node.paramChild, path, nextStart, nextParams);
+            if (res !== null) return res;
         }
+
+        // 3. Try single-segment wildcard
+        if (node.wildcardChild !== null) {
+            const res = this.matchTrie(node.wildcardChild, path, nextStart, params);
+            if (res !== null) return res;
+        }
+
+        // 4. Try catch-all **
+        if (node.catchAllRoute !== null) {
+            return { route: node.catchAllRoute, params };
+        }
+
         return null;
     }
 
-    private register(method: string, path: string, handlers: Array<Middleware | Handler | RouteOptions>) {
+    private register(method: string, path: string, handlers: Array<Middleware | Handler<any, any, any> | RouteOptions>) {
         let options: RouteOptions | undefined;
-        const middleAndHandler: Array<Middleware | Handler> = [];
+        const middleAndHandler: Array<Middleware | Handler<any, any, any>> = [];
 
         for (const h of handlers) {
-            if (typeof h === 'object' && h !== null && !Array.isArray(h) && !('fetch' in h) && Object.keys(h).some(k => ['body', 'response', 'summary', 'description', 'tags'].includes(k))) {
+            if (
+                typeof h === "object" &&
+                h !== null &&
+                !Array.isArray(h) &&
+                !("fetch" in h) &&
+                Object.keys(h).some((k) =>
+                    ["body", "query", "params", "parseBody", "response", "summary", "description", "tags"].includes(k)
+                )
+            ) {
                 options = h as RouteOptions;
             } else {
                 middleAndHandler.push(h as any);
             }
         }
 
-        const handler = middleAndHandler.pop() as Handler;
+        const handler = middleAndHandler.pop() as Handler<any, any, any>;
         const middlewares = middleAndHandler as Middleware[];
 
         const paramNames: string[] = [];
-        // Support both :param and [param]
-        const normalizedPath = path.replace(/\[([^\]]+)\]/g, ':$1');
+        const normalizedPath = normalizePath(path);
 
         const regexStr = normalizedPath
+            .replace(/\*\*/g, ".*")
+            .replace(/\*/g, "[^/]+")
             .replace(/:([^\/]+)/g, (_, name) => {
                 paramNames.push(name);
-                return '([^/]+)';
+                return "([^/]+)";
             })
-            .replace(/\//g, '\\/');
+            .replace(/\//g, "\\/");
 
         const pattern = new RegExp(`^${regexStr}$`);
-        const compiled: CompiledRoute = { method, path, normalizedPath, pattern, paramNames, handler, middlewares, options };
+        const bodySchema = isStandardSchema(options?.body) ? options!.body : null;
+        const querySchema = isStandardSchema(options?.query) ? options!.query : null;
+        const paramsSchema = isStandardSchema(options?.params) ? options!.params : null;
+
+        let shouldParseBody = Boolean(options?.parseBody || bodySchema);
+        if (!shouldParseBody && (method === "POST" || method === "PUT" || method === "PATCH")) {
+            const src = handler.toString();
+            if (src.includes(".body") || /\{\s*[^}]*\bbody\b/.test(src)) {
+                shouldParseBody = true;
+            }
+        }
+
+        const compiled: CompiledRoute = {
+            method,
+            path,
+            normalizedPath,
+            pattern,
+            paramNames,
+            handler,
+            middlewares,
+            options,
+            shouldParseBody,
+            bodySchema,
+            querySchema,
+            paramsSchema,
+            zeroArg: handler.length === 0 && !shouldParseBody && !bodySchema && !querySchema && !paramsSchema,
+        };
         this.routes.push(compiled);
 
         if (method === "ALL") {
             this.hasAll = true;
         }
 
-        if (paramNames.length === 0) {
+        if (!isDynamicPath(normalizedPath)) {
             this.getStaticMap(method).set(normalizedPath, compiled);
         } else {
             this.hasDynamic = true;
@@ -278,39 +549,39 @@ export class KilatJS {
         return this;
     }
 
-    get(path: string, handler: Handler): this;
-    get(path: string, options: RouteOptions, handler: Handler): this;
-    get(path: string, m1: Middleware, handler: Handler): this;
-    get(path: string, m1: Middleware, options: RouteOptions, handler: Handler): this;
-    get(path: string, ...handlers: Array<Middleware | Handler | RouteOptions>): this;
-    get(path: string, ...handlers: Array<Middleware | Handler | RouteOptions>) { return this.register('GET', path, handlers); }
+    get<Path extends string>(path: Path, handler: Handler<ExtractParams<Path>>): this;
+    get<Path extends string>(path: Path, options: RouteOptions, handler: Handler<ExtractParams<Path>>): this;
+    get<Path extends string>(path: Path, m1: Middleware, handler: Handler<ExtractParams<Path>>): this;
+    get<Path extends string>(path: Path, m1: Middleware, options: RouteOptions, handler: Handler<ExtractParams<Path>>): this;
+    get(path: string, ...handlers: Array<Middleware | Handler<any, any, any> | RouteOptions>): this;
+    get(path: string, ...handlers: Array<Middleware | Handler<any, any, any> | RouteOptions>) { return this.register("GET", path, handlers); }
 
-    post(path: string, handler: Handler): this;
-    post(path: string, options: RouteOptions, handler: Handler): this;
-    post(path: string, m1: Middleware, handler: Handler): this;
-    post(path: string, m1: Middleware, options: RouteOptions, handler: Handler): this;
-    post(path: string, ...handlers: Array<Middleware | Handler | RouteOptions>): this;
-    post(path: string, ...handlers: Array<Middleware | Handler | RouteOptions>) { return this.register('POST', path, handlers); }
+    post<Path extends string, TBody = any>(path: Path, handler: Handler<ExtractParams<Path>, TBody>): this;
+    post<Path extends string, TBody = any>(path: Path, options: RouteOptions<TBody>, handler: Handler<ExtractParams<Path>, TBody>): this;
+    post<Path extends string, TBody = any>(path: Path, m1: Middleware, handler: Handler<ExtractParams<Path>, TBody>): this;
+    post<Path extends string, TBody = any>(path: Path, m1: Middleware, options: RouteOptions<TBody>, handler: Handler<ExtractParams<Path>, TBody>): this;
+    post(path: string, ...handlers: Array<Middleware | Handler<any, any, any> | RouteOptions>): this;
+    post(path: string, ...handlers: Array<Middleware | Handler<any, any, any> | RouteOptions>) { return this.register("POST", path, handlers); }
 
-    put(path: string, handler: Handler): this;
-    put(path: string, options: RouteOptions, handler: Handler): this;
-    put(path: string, ...handlers: Array<Middleware | Handler | RouteOptions>): this;
-    put(path: string, ...handlers: Array<Middleware | Handler | RouteOptions>) { return this.register('PUT', path, handlers); }
+    put<Path extends string, TBody = any>(path: Path, handler: Handler<ExtractParams<Path>, TBody>): this;
+    put<Path extends string, TBody = any>(path: Path, options: RouteOptions<TBody>, handler: Handler<ExtractParams<Path>, TBody>): this;
+    put(path: string, ...handlers: Array<Middleware | Handler<any, any, any> | RouteOptions>): this;
+    put(path: string, ...handlers: Array<Middleware | Handler<any, any, any> | RouteOptions>) { return this.register("PUT", path, handlers); }
 
-    delete(path: string, handler: Handler): this;
-    delete(path: string, options: RouteOptions, handler: Handler): this;
-    delete(path: string, ...handlers: Array<Middleware | Handler | RouteOptions>): this;
-    delete(path: string, ...handlers: Array<Middleware | Handler | RouteOptions>) { return this.register('DELETE', path, handlers); }
+    delete<Path extends string>(path: Path, handler: Handler<ExtractParams<Path>>): this;
+    delete<Path extends string>(path: Path, options: RouteOptions, handler: Handler<ExtractParams<Path>>): this;
+    delete(path: string, ...handlers: Array<Middleware | Handler<any, any, any> | RouteOptions>): this;
+    delete(path: string, ...handlers: Array<Middleware | Handler<any, any, any> | RouteOptions>) { return this.register("DELETE", path, handlers); }
 
-    patch(path: string, handler: Handler): this;
-    patch(path: string, options: RouteOptions, handler: Handler): this;
-    patch(path: string, ...handlers: Array<Middleware | Handler | RouteOptions>): this;
-    patch(path: string, ...handlers: Array<Middleware | Handler | RouteOptions>) { return this.register('PATCH', path, handlers); }
+    patch<Path extends string, TBody = any>(path: Path, handler: Handler<ExtractParams<Path>, TBody>): this;
+    patch<Path extends string, TBody = any>(path: Path, options: RouteOptions<TBody>, handler: Handler<ExtractParams<Path>, TBody>): this;
+    patch(path: string, ...handlers: Array<Middleware | Handler<any, any, any> | RouteOptions>): this;
+    patch(path: string, ...handlers: Array<Middleware | Handler<any, any, any> | RouteOptions>) { return this.register("PATCH", path, handlers); }
 
-    all(path: string, handler: Handler): this;
-    all(path: string, options: RouteOptions, handler: Handler): this;
-    all(path: string, ...handlers: Array<Middleware | Handler | RouteOptions>): this;
-    all(path: string, ...handlers: Array<Middleware | Handler | RouteOptions>) { return this.register('ALL', path, handlers); }
+    all<Path extends string>(path: Path, handler: Handler<ExtractParams<Path>>): this;
+    all<Path extends string>(path: Path, options: RouteOptions, handler: Handler<ExtractParams<Path>>): this;
+    all(path: string, ...handlers: Array<Middleware | Handler<any, any, any> | RouteOptions>): this;
+    all(path: string, ...handlers: Array<Middleware | Handler<any, any, any> | RouteOptions>) { return this.register("ALL", path, handlers); }
 
     /**
      * Get registered routes with documentation
@@ -341,48 +612,154 @@ export class KilatJS {
         if (this.hasDynamic) {
             const trie = this.getDynamicTrie(method);
             if (trie !== null) {
-                const matched = this.matchTrie(trie, path, ctx);
-                if (matched !== null) return matched;
+                const matched = this.matchTrie(trie, path, 1, undefined);
+                if (matched !== null) {
+                    if (matched.params !== undefined) ctx.params = matched.params;
+                    return matched.route;
+                }
             }
             if (this.hasAll) {
-                const allMatched = this.matchTrie(this.dynamicAll, path, ctx);
-                if (allMatched !== null) return allMatched;
+                const allMatched = this.matchTrie(this.dynamicAll, path, 1, undefined);
+                if (allMatched !== null) {
+                    if (allMatched.params !== undefined) ctx.params = allMatched.params;
+                    return allMatched.route;
+                }
             }
         }
 
         return null;
     }
 
+    private handleErr(error: unknown, ctx: KilatContext): Response | Promise<Response> {
+        if (this.errorHandler !== null) {
+            try {
+                return this.errorHandler(error, ctx);
+            } catch (e) {
+                return toErrorResponse(e);
+            }
+        }
+        return toErrorResponse(error);
+    }
+
+    private async runValidatedHandler(route: CompiledRoute, ctx: KilatContext): Promise<Response> {
+        try {
+            if (route.paramsSchema !== null) {
+                const r = await route.paramsSchema["~standard"].validate(ctx.params);
+                if (r.issues) return validationErrorResponse(r.issues);
+                ctx.params = r.value as any;
+            }
+            if (route.querySchema !== null) {
+                const qObj: Record<string, string> = {};
+                ctx.query.forEach((v, k) => { qObj[k] = v; });
+                const r = await route.querySchema["~standard"].validate(qObj);
+                if (r.issues) return validationErrorResponse(r.issues);
+            }
+            if (route.shouldParseBody) {
+                let rawBody: unknown = undefined;
+                const ct = ctx.request.headers.get("content-type") || "";
+                if (ct.includes("application/json")) {
+                    rawBody = await ctx.request.json();
+                } else if (ct.includes("text/")) {
+                    rawBody = await ctx.request.text();
+                } else if (ct.includes("multipart/form-data") || ct.includes("application/x-www-form-urlencoded")) {
+                    rawBody = await ctx.request.formData();
+                } else {
+                    try { rawBody = await ctx.request.json(); } catch { rawBody = undefined; }
+                }
+                if (route.bodySchema !== null) {
+                    const r = await route.bodySchema["~standard"].validate(rawBody);
+                    if (r.issues) return validationErrorResponse(r.issues);
+                    ctx.body = r.value;
+                } else {
+                    ctx.body = rawBody;
+                }
+            }
+
+            const result = await route.handler(ctx);
+            return ctx._finalize(result);
+        } catch (error) {
+            return this.handleErr(error, ctx);
+        }
+    }
+
     private runHandler(route: CompiledRoute, ctx: KilatContext): Response | Promise<Response> {
+        if (route.bodySchema !== null || route.querySchema !== null || route.paramsSchema !== null) {
+            return this.runValidatedHandler(route, ctx);
+        }
+
+        if (route.shouldParseBody) {
+            return ctx.request.json().then(
+                (body) => {
+                    ctx.body = body;
+                    try {
+                        const result = route.handler(ctx);
+                        if (result instanceof Response) return ctx._finalize(result);
+                        if (result !== null && typeof result === "object" && typeof (result as any).then === "function") {
+                            return (result as Promise<unknown>).then((r) => ctx._finalize(r), (e) => this.handleErr(e, ctx));
+                        }
+                        return ctx._finalize(result);
+                    } catch (error) {
+                        return this.handleErr(error, ctx);
+                    }
+                },
+                (err) => this.handleErr(err, ctx)
+            );
+        }
+
         try {
             const result = route.handler(ctx);
-            if (result instanceof Response) return result;
+            if (result instanceof Response) return ctx._finalize(result);
             if (result !== null && typeof result === "object" && typeof (result as any).then === "function") {
-                return (result as Promise<unknown>).then(toResponse, toErrorResponse);
+                return (result as Promise<unknown>).then((r) => ctx._finalize(r), (e) => this.handleErr(e, ctx));
             }
-            if (result === undefined) return new Response(undefined, JSON_INIT);
-            return Response.json(result);
+            return ctx._finalize(result);
         } catch (error) {
-            return toErrorResponse(error);
+            return this.handleErr(error, ctx);
         }
+    }
+
+    private handleNotFound(ctx: KilatContext): Response | Promise<Response> {
+        if (this.notFoundHandler !== null) {
+            try {
+                const res = this.notFoundHandler(ctx);
+                if (res instanceof Response) return res;
+                if (res !== null && typeof res === "object" && typeof (res as any).then === "function") {
+                    return (res as Promise<unknown>).then(toResponse, (e) => this.handleErr(e, ctx));
+                }
+                return new Response(JSON.stringify(res), NOT_FOUND_INIT);
+            } catch (e) {
+                return this.handleErr(e, ctx);
+            }
+        }
+        return new Response('{"error":"Not Found"}', NOT_FOUND_INIT);
     }
 
     /**
      * Main fetch handler for Bun.serve
      */
-    fetch(req: Request): Response | Promise<Response> {
+    fetch(req: Request, server?: any): Response | Promise<Response> {
         const rawUrl = req.url;
         let pathStart = 0;
         if (rawUrl.charCodeAt(0) !== 47) {
-            const idx = rawUrl.indexOf('/', 8);
+            const idx = rawUrl.indexOf("/", 8);
             pathStart = idx === -1 ? rawUrl.length : idx;
         }
-        const qIdx = rawUrl.indexOf('?', pathStart);
+        const qIdx = rawUrl.indexOf("?", pathStart);
         let path: string;
         if (qIdx === -1) {
             path = pathStart === 0 ? rawUrl : (pathStart >= rawUrl.length ? "/" : rawUrl.slice(pathStart));
         } else {
             path = pathStart >= qIdx ? "/" : rawUrl.slice(pathStart, qIdx);
+        }
+
+        if (server && this.wsRoutes.size > 0 && req.headers.get("upgrade") === "websocket") {
+            const wsHandlers = this.wsRoutes.get(path);
+            if (wsHandlers) {
+                if (server.upgrade(req, { data: { path } })) {
+                    return undefined as unknown as Response;
+                }
+                return new Response("WebSocket upgrade failed", { status: 400 });
+            }
         }
 
         const ctx = new KilatContext(req);
@@ -391,7 +768,7 @@ export class KilatJS {
         if (this.globalMiddlewares.length === 0) {
             const route = this.matchRoute(method, path, ctx);
             if (route === null) {
-                return new Response('{"error":"Not Found"}', NOT_FOUND_INIT);
+                return this.handleNotFound(ctx);
             }
             if (route.middlewares.length === 0) {
                 return this.runHandler(route, ctx);
@@ -402,7 +779,7 @@ export class KilatJS {
         return this.executeMiddlewares(this.globalMiddlewares, ctx, async () => {
             const route = this.matchRoute(method, path, ctx);
             if (route === null) {
-                return new Response('{"error":"Not Found"}', NOT_FOUND_INIT);
+                return this.handleNotFound(ctx);
             }
             if (route.middlewares.length === 0) {
                 return this.runHandler(route, ctx);
@@ -433,39 +810,30 @@ export class KilatJS {
     }
 
     /**
-     * Build native Bun.serve routes table when no global middlewares are registered
+     * AOT compile a single route handler for Bun.serve native routes table
      */
-    private buildNativeRoutes(): Record<string, Record<string, (req: any) => Response | Promise<Response>>> | undefined {
-        if (this.globalMiddlewares.length > 0 || this.hasAll || this.routes.length === 0) {
-            return undefined;
+    private compileNativeHandler(route: CompiledRoute): (req: any) => Response | Promise<Response> {
+        const hasParams = route.paramNames.length > 0;
+        const combinedMiddlewares =
+            this.globalMiddlewares.length > 0 || route.middlewares.length > 0
+                ? [...this.globalMiddlewares, ...route.middlewares]
+                : null;
+        const handler = route.handler;
+
+        if (combinedMiddlewares !== null) {
+            return (req: any) => {
+                const ctx = new KilatContext(req, hasParams ? (req.params ?? EMPTY_PARAMS) : EMPTY_PARAMS);
+                return this.executeMiddlewares(combinedMiddlewares, ctx, () =>
+                    Promise.resolve(this.runHandler(route, ctx))
+                );
+            };
         }
 
-        const nativeRoutes: Record<string, Record<string, (req: any) => Response | Promise<Response>>> = {};
-
-        for (const route of this.routes) {
-            const path = route.normalizedPath;
-            if (!nativeRoutes[path]) {
-                nativeRoutes[path] = {};
-            }
-
-            const hasParams = route.paramNames.length > 0;
-            const hasMiddlewares = route.middlewares.length > 0;
-            const handler = route.handler;
-
-            nativeRoutes[path][route.method] = (req: any) => {
-                const ctx = new KilatContext(
-                    req,
-                    hasParams ? (req.params ?? EMPTY_PARAMS) : EMPTY_PARAMS
-                );
-
-                if (hasMiddlewares) {
-                    return this.executeMiddlewares(route.middlewares, ctx, () =>
-                        Promise.resolve(this.runHandler(route, ctx))
-                    );
-                }
-
+        // Fast path: 0-arg handler (no ctx needed!)
+        if (route.zeroArg) {
+            return () => {
                 try {
-                    const result = handler(ctx);
+                    const result = (handler as () => unknown)();
                     if (result instanceof Response) return result;
                     if (result !== null && typeof result === "object" && typeof (result as any).then === "function") {
                         return (result as Promise<unknown>).then(toResponse, toErrorResponse);
@@ -478,6 +846,58 @@ export class KilatJS {
             };
         }
 
+        // Fast path: body-consuming mutation without schema (single .then chain)
+        if (route.shouldParseBody && !route.bodySchema && !route.querySchema && !route.paramsSchema) {
+            return (req: any) => {
+                const params = hasParams ? (req.params ?? EMPTY_PARAMS) : EMPTY_PARAMS;
+                return req.json().then(
+                    (body: unknown) => {
+                        const ctx = new KilatContext(req, params, body);
+                        try {
+                            const result = handler(ctx);
+                            if (result instanceof Response) return ctx._finalize(result);
+                            if (result !== null && typeof result === "object" && typeof (result as any).then === "function") {
+                                return (result as Promise<unknown>).then((r) => ctx._finalize(r), (e) => this.handleErr(e, ctx));
+                            }
+                            return ctx._finalize(result);
+                        } catch (error) {
+                            return this.handleErr(error, ctx);
+                        }
+                    },
+                    (err: unknown) => this.handleErr(err, new KilatContext(req, params))
+                );
+            };
+        }
+
+        // General fast path
+        return (req: any) => {
+            const ctx = new KilatContext(req, hasParams ? (req.params ?? EMPTY_PARAMS) : EMPTY_PARAMS);
+            return this.runHandler(route, ctx);
+        };
+    }
+
+    /**
+     * Build native Bun.serve routes table (supports both middleware-free and middleware-enabled routes)
+     */
+    private buildNativeRoutes(): Record<string, Record<string, (req: any) => Response | Promise<Response>>> | undefined {
+        if (this.hasAll || this.routes.length === 0) {
+            return undefined;
+        }
+
+        const nativeRoutes: Record<string, Record<string, (req: any) => Response | Promise<Response>>> = {};
+
+        for (const route of this.routes) {
+            // Skip wildcard/catch-all routes as Bun.serve routes use :param syntax
+            if (route.normalizedPath.includes("*")) {
+                return undefined;
+            }
+            const path = route.normalizedPath;
+            if (!nativeRoutes[path]) {
+                nativeRoutes[path] = {};
+            }
+            nativeRoutes[path][route.method] = this.compileNativeHandler(route);
+        }
+
         return nativeRoutes;
     }
 
@@ -486,10 +906,31 @@ export class KilatJS {
      */
     listen(port: number = 3000, callback?: (server: any) => void) {
         const nativeRoutes = this.buildNativeRoutes();
+        const wsRoutes = this.wsRoutes;
+
+        const websocketConfig =
+            wsRoutes.size > 0
+                ? {
+                      open(ws: any) {
+                          wsRoutes.get(ws.data?.path)?.open?.(ws);
+                      },
+                      message(ws: any, msg: string | Buffer) {
+                          wsRoutes.get(ws.data?.path)?.message(ws, msg);
+                      },
+                      close(ws: any, code: number, reason: string) {
+                          wsRoutes.get(ws.data?.path)?.close?.(ws, code, reason);
+                      },
+                      drain(ws: any) {
+                          wsRoutes.get(ws.data?.path)?.drain?.(ws);
+                      },
+                  }
+                : undefined;
+
         const server = Bun.serve({
             port,
             ...(nativeRoutes ? { routes: nativeRoutes } : {}),
-            fetch: (req) => this.fetch(req),
+            ...(websocketConfig ? { websocket: websocketConfig } : {}),
+            fetch: (req, srv) => this.fetch(req, srv),
         });
 
         if (callback) callback(server);

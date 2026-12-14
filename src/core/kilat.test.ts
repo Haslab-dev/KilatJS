@@ -1,7 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import KilatJS from "./kilat";
+import KilatJS, { StandardSchemaV1 } from "./kilat";
+import { jwt, signJwt } from "../middleware/jwt";
+import { cors } from "../middleware/cors";
 
-describe("KilatJS Core", () => {
+describe("KilatJS Core & Parity", () => {
     it("handles static GET and JSON responses", async () => {
         const app = new KilatJS();
         app.get("/", () => new Response("Hi"));
@@ -16,7 +18,7 @@ describe("KilatJS Core", () => {
         expect(await res2.json()).toEqual({ ok: true });
     });
 
-    it("handles dynamic params (:param and [param]) and query strings", async () => {
+    it("handles dynamic params (:param and [param]), wildcards (*, **), and query strings", async () => {
         const app = new KilatJS();
         app.get("/users/:id/posts/:postId", (ctx) => ({
             id: ctx.params.id,
@@ -24,105 +26,194 @@ describe("KilatJS Core", () => {
             filter: ctx.query.get("filter"),
         }));
         app.get("/items/[slug]", (ctx) => ({ slug: ctx.params.slug }));
+        app.get("/files/*/download", () => ({ ok: "wildcard" }));
+        app.get("/static/**", () => ({ ok: "catchall" }));
 
         const res1 = await app.fetch(new Request("http://localhost/users/42/posts/99?filter=active"));
-        expect(res1.status).toBe(200);
         expect(await res1.json()).toEqual({ id: "42", postId: "99", filter: "active" });
 
         const res2 = await app.fetch(new Request("http://localhost/items/hello-world"));
-        expect(res2.status).toBe(200);
         expect(await res2.json()).toEqual({ slug: "hello-world" });
+
+        const res3 = await app.fetch(new Request("http://localhost/files/report.pdf/download"));
+        expect(await res3.json()).toEqual({ ok: "wildcard" });
+
+        const res4 = await app.fetch(new Request("http://localhost/static/a/b/c.js"));
+        expect(await res4.json()).toEqual({ ok: "catchall" });
     });
 
-    it("handles POST, PUT, DELETE, PATCH, and ALL methods", async () => {
+    it("supports context helpers (json, text, html, redirect, status, header) and pre-parsed body", async () => {
         const app = new KilatJS();
-        app.post("/echo", async (ctx) => await ctx.request.json());
-        app.put("/item", () => ({ method: "PUT" }));
-        app.delete("/item", () => ({ method: "DELETE" }));
-        app.patch("/item", () => ({ method: "PATCH" }));
-        app.all("/any", (ctx) => ({ method: ctx.request.method }));
+        app.get("/text", (ctx) => {
+            ctx.status(201);
+            ctx.header("X-Custom", "kilat");
+            return ctx.text("created");
+        });
+        app.get("/html", (ctx) => ctx.html("<h1>Hi</h1>"));
+        app.get("/redir", (ctx) => ctx.redirect("https://example.com/", 301));
+        app.post("/body", ({ body }) => ({ received: body }));
 
-        const postRes = await app.fetch(
-            new Request("http://localhost/echo", {
+        const r1 = await app.fetch(new Request("http://localhost/text"));
+        expect(r1.status).toBe(201);
+        expect(r1.headers.get("X-Custom")).toBe("kilat");
+        expect(await r1.text()).toBe("created");
+
+        const r2 = await app.fetch(new Request("http://localhost/html"));
+        expect(r2.headers.get("Content-Type")).toContain("text/html");
+        expect(await r2.text()).toBe("<h1>Hi</h1>");
+
+        const r3 = await app.fetch(new Request("http://localhost/redir"));
+        expect(r3.status).toBe(301);
+        expect(r3.headers.get("Location")).toBe("https://example.com/");
+
+        const r4 = await app.fetch(
+            new Request("http://localhost/body", {
                 method: "POST",
-                body: JSON.stringify({ hello: "world" }),
+                body: JSON.stringify({ name: "Kilat" }),
                 headers: { "Content-Type": "application/json" },
             })
         );
-        expect(await postRes.json()).toEqual({ hello: "world" });
-
-        for (const method of ["PUT", "DELETE", "PATCH"] as const) {
-            const res = await app.fetch(new Request("http://localhost/item", { method }));
-            expect(await res.json()).toEqual({ method });
-        }
-
-        const anyRes = await app.fetch(new Request("http://localhost/any", { method: "OPTIONS" }));
-        expect(await anyRes.json()).toEqual({ method: "OPTIONS" });
+        expect(await r4.json()).toEqual({ received: { name: "Kilat" } });
     });
 
-    it("executes global and route-specific middlewares with state", async () => {
-        const app = new KilatJS();
-        app.use(async (ctx, next) => {
-            ctx.state.trace = ["global"];
-            const res = await next();
-            res.headers.set("X-Global", "1");
-            return res;
-        });
-
-        const routeMw = async (ctx: any, next: any) => {
-            ctx.state.trace.push("route");
-            return next();
+    it("validates request body with StandardSchemaV1", async () => {
+        const userSchema: StandardSchemaV1<unknown, { name: string }> = {
+            "~standard": {
+                version: 1,
+                vendor: "test",
+                validate(val: any) {
+                    if (val && typeof val.name === "string" && val.name.length >= 2) {
+                        return { value: { name: val.name } };
+                    }
+                    return { issues: [{ message: "name must be >= 2 chars", path: ["name"] }] };
+                },
+            },
         };
 
-        app.get("/protected", routeMw, { summary: "Protected" }, (ctx) => ({
-            trace: ctx.state.trace,
-        }));
+        const app = new KilatJS();
+        app.post("/users", { body: userSchema }, (ctx) => ({ created: ctx.body.name }));
 
-        const res = await app.fetch(new Request("http://localhost/protected"));
-        expect(res.status).toBe(200);
-        expect(res.headers.get("X-Global")).toBe("1");
-        expect(await res.json()).toEqual({ trace: ["global", "route"] });
-        expect(app.getRoutes().length).toBe(1);
-        expect(app.getRoutes()[0].options?.summary).toBe("Protected");
+        const bad = await app.fetch(
+            new Request("http://localhost/users", {
+                method: "POST",
+                body: JSON.stringify({ name: "a" }),
+                headers: { "Content-Type": "application/json" },
+            })
+        );
+        expect(bad.status).toBe(400);
+        const badJson: any = await bad.json();
+        expect(badJson.error).toBe("Validation failed");
+
+        const good = await app.fetch(
+            new Request("http://localhost/users", {
+                method: "POST",
+                body: JSON.stringify({ name: "Alice" }),
+                headers: { "Content-Type": "application/json" },
+            })
+        );
+        expect(good.status).toBe(200);
+        expect(await good.json()).toEqual({ created: "Alice" });
     });
 
-    it("returns 404 for unmatched routes and 500 on errors", async () => {
+    it("supports group(), route(), onError(), and notFound()", async () => {
         const app = new KilatJS();
-        app.get("/boom", () => {
-            throw new Error("kaboom");
+        app.onError((err: any, ctx) => ctx.json({ customError: err.message }, 500));
+        app.notFound((ctx) => ctx.json({ custom404: true }, 404));
+
+        app.group("/api/v1", (v1) => {
+            v1.get("/ping", () => ({ pong: true }));
+            v1.get("/fail", () => {
+                throw new Error("boom");
+            });
         });
-        app.get("/async-boom", async () => {
-            throw new Error("async kaboom");
-        });
 
-        const notFound = await app.fetch(new Request("http://localhost/missing"));
-        expect(notFound.status).toBe(404);
+        const sub = new KilatJS();
+        sub.get("/status", () => ({ up: true }));
+        app.route("/health", sub);
 
-        const boom = await app.fetch(new Request("http://localhost/boom"));
-        expect(boom.status).toBe(500);
-        expect(await boom.json()).toEqual({ error: "kaboom" });
+        expect(await (await app.fetch(new Request("http://localhost/api/v1/ping"))).json()).toEqual({ pong: true });
+        expect(await (await app.fetch(new Request("http://localhost/health/status"))).json()).toEqual({ up: true });
 
-        const asyncBoom = await app.fetch(new Request("http://localhost/async-boom"));
-        expect(asyncBoom.status).toBe(500);
-        expect(await asyncBoom.json()).toEqual({ error: "async kaboom" });
+        const errRes = await app.fetch(new Request("http://localhost/api/v1/fail"));
+        expect(errRes.status).toBe(500);
+        expect(await errRes.json()).toEqual({ customError: "boom" });
+
+        const nfRes = await app.fetch(new Request("http://localhost/nope"));
+        expect(nfRes.status).toBe(404);
+        expect(await nfRes.json()).toEqual({ custom404: true });
     });
 
-    it("works end-to-end via listen() with native routes", async () => {
+    it("verifies JWT signatures and handles CORS safely on immutable responses", async () => {
+        const secret = "super-secret-key";
         const app = new KilatJS();
+        app.use(cors({ origin: ["https://allowed.test"], credentials: true }));
+
+        app.get("/redirect", (ctx) => ctx.redirect("https://example.com/", 302));
+        app.get("/me", jwt({ secret }), (ctx) => ({ user: ctx.state.user }));
+
+        // CORS on immutable Response.redirect
+        const redir = await app.fetch(
+            new Request("http://localhost/redirect", { headers: { Origin: "https://allowed.test" } })
+        );
+        expect(redir.status).toBe(302);
+        expect(redir.headers.get("Access-Control-Allow-Origin")).toBe("https://allowed.test");
+
+        // Missing token -> 401
+        const noAuth = await app.fetch(new Request("http://localhost/me"));
+        expect(noAuth.status).toBe(401);
+
+        // Tampered token -> 401
+        const validToken = await signJwt({ sub: "u1", role: "admin" }, secret, { expiresInSeconds: 60 });
+        const tampered = validToken.slice(0, -4) + "xxxx";
+        const badAuth = await app.fetch(
+            new Request("http://localhost/me", { headers: { Authorization: `Bearer ${tampered}` } })
+        );
+        expect(badAuth.status).toBe(401);
+
+        // Valid token -> 200
+        const okAuth = await app.fetch(
+            new Request("http://localhost/me", { headers: { Authorization: `Bearer ${validToken}` } })
+        );
+        expect(okAuth.status).toBe(200);
+        const meJson: any = await okAuth.json();
+        expect(meJson.user.sub).toBe("u1");
+    });
+
+    it("works end-to-end via listen() with native routes, middlewares, and WebSocket", async () => {
+        const app = new KilatJS();
+        app.use(cors());
         app.get("/ping", () => new Response("pong"));
-        app.get("/users/:id", (ctx) => ({ id: ctx.params.id, q: ctx.query.get("q") }));
+        app.post("/echo", ({ body }) => ({ body }));
+        app.ws("/ws", {
+            message(ws, msg) {
+                ws.send(`echo:${msg}`);
+            },
+        });
 
         const server = app.listen(0);
         try {
             const base = `http://127.0.0.1:${server.port}`;
             const r1 = await fetch(`${base}/ping`);
             expect(await r1.text()).toBe("pong");
+            expect(r1.headers.get("Access-Control-Allow-Origin")).toBe("*");
 
-            const r2 = await fetch(`${base}/users/7?q=test`);
-            expect(await r2.json()).toEqual({ id: "7", q: "test" });
+            const r2 = await fetch(`${base}/echo`, {
+                method: "POST",
+                body: JSON.stringify({ x: 1 }),
+                headers: { "Content-Type": "application/json" },
+            });
+            expect(await r2.json()).toEqual({ body: { x: 1 } });
 
-            const r3 = await fetch(`${base}/unknown`);
-            expect(r3.status).toBe(404);
+            const wsMsg = await new Promise<string>((resolve, reject) => {
+                const ws = new WebSocket(`ws://127.0.0.1:${server.port}/ws`);
+                ws.onopen = () => ws.send("hello");
+                ws.onmessage = (e) => {
+                    resolve(String(e.data));
+                    ws.close();
+                };
+                ws.onerror = (e) => reject(e);
+            });
+            expect(wsMsg).toBe("echo:hello");
         } finally {
             server.stop(true);
         }

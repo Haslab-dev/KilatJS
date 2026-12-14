@@ -12,10 +12,7 @@ app.get("/id/:id", (ctx) => {
     return new Response(`${id} ${name}`);
 });
 
-app.post("/json", async (ctx) => {
-    const body = await ctx.request.json();
-    return body;
-});
+app.post("/json", ({ body }) => body);
 
 // Register 40 additional routes to test router scaling
 for (let i = 0; i < 40; i++) {

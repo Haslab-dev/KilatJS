@@ -251,6 +251,10 @@ export class Router {
             }
         }
 
+        if (this.routeCache.size >= 2000) {
+            const firstKey = this.routeCache.keys().next().value;
+            if (firstKey !== undefined) this.routeCache.delete(firstKey);
+        }
         this.routeCache.set(path, match);
         return match;
     }

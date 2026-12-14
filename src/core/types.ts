@@ -49,11 +49,21 @@ export interface RouteMeta {
     [key: string]: any;
 }
 
-export interface RouteContext {
+export interface RouteContext<
+    TParams extends Record<string, string> = Record<string, string>,
+    TBody = any
+> {
     request: Request;
-    params: Record<string, string>;
+    params: TParams;
     query: URLSearchParams;
     state: ServerGlobalState;
+    body?: TBody;
+    json?: (data: any, status?: number) => Response;
+    text?: (data: string, status?: number) => Response;
+    html?: (data: string, status?: number) => Response;
+    redirect?: (url: string, status?: number) => Response;
+    header?: (name: string, value: string) => void;
+    status?: (code: number) => void;
 }
 
 export interface ServerGlobalState {

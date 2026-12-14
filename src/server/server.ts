@@ -1,6 +1,7 @@
 import { Router } from "../core/router";
 import { KilatConfig } from "../core/types";
 import { dirname } from "path";
+import { existsSync, statSync } from "fs";
 import { startLiveReload, notifyReload, watchDirectory } from "./live-reload";
 
 export class KilatServer {
@@ -38,14 +39,11 @@ export class KilatServer {
         const routesPath = `${appDir}/routes`;
         const pagesPath = `${appDir}/pages`;
         
-        // Sync check using spawnSync for constructor
-        const checkRoutes = Bun.spawnSync(["test", "-d", routesPath]);
-        if (checkRoutes.exitCode === 0) {
+        if (existsSync(routesPath) && statSync(routesPath).isDirectory()) {
             return { appDir, routesDir: routesPath };
         }
         
-        const checkPages = Bun.spawnSync(["test", "-d", pagesPath]);
-        if (checkPages.exitCode === 0) {
+        if (existsSync(pagesPath) && statSync(pagesPath).isDirectory()) {
             return { appDir, routesDir: pagesPath };
         }
         
@@ -93,7 +91,7 @@ export class KilatServer {
         const possibleIndexPaths = ["public/index.html", "index.html"];
         for (const p of possibleIndexPaths) {
             const fullPath = `${process.cwd()}/${p}`;
-            if (Bun.spawnSync(["test", "-f", fullPath]).exitCode === 0) {
+            if (existsSync(fullPath) && statSync(fullPath).isFile()) {
                 indexPath = fullPath;
                 break;
             }
@@ -126,7 +124,8 @@ export class KilatServer {
         let clientEntry = config.clientEntry;
         if (!clientEntry) {
             const defaultEntry = "index.client.tsx";
-            if (Bun.spawnSync(["test", "-f", `${process.cwd()}/${defaultEntry}`]).exitCode === 0) {
+            const defaultEntryPath = `${process.cwd()}/${defaultEntry}`;
+            if (existsSync(defaultEntryPath) && statSync(defaultEntryPath).isFile()) {
                 clientEntry = defaultEntry;
             }
         }
