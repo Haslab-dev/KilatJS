@@ -27,7 +27,7 @@
     ],
     "scripts": {
         "build": "bun run build:lib && bun run build:types",
-        "build:lib": "cd src && bun build index.ts cli.ts core/index.ts core/kilat.ts core/types.ts core/router.ts middleware/cors.ts middleware/jwt.ts middleware/swagger.ts --outdir ../dist --external react --external react-dom --external fs --external path --external bun",
+        "build:lib": "cd src && bun build index.ts cli.ts core/index.ts core/kilat.ts core/types.ts core/router.ts middleware/cors.ts middleware/jwt.ts middleware/swagger.ts middleware/production.ts --outdir ../dist --external react --external react-dom --external fs --external path --external bun",
         "build:types": "tsc --declaration --emitDeclarationOnly --outDir ./dist",
         "build:example": "cd example && bun run ../src/cli.ts build",
         "start": "cd example && bun run ../src/cli.ts dev --production",
@@ -55,17 +55,17 @@
     "author": "KilatJS Team",
     "license": "MIT",
     "dependencies": {
-        "react": "^18.2.0",
-        "react-dom": "^18.2.0"
+        "react": "^19.3.1",
+        "react-dom": "^19.3.1"
     },
     "devDependencies": {
-        "@types/react": "^18.2.0",
-        "@types/react-dom": "^18.2.0",
-        "autoprefixer": "^10.4.22",
-        "bun-types": "latest",
-        "postcss": "^8.5.6",
-        "tailwindcss": "^4.1.18",
-        "typescript": "^5.0.0"
+        "@types/react": "^19.3.4",
+        "@types/react-dom": "^19.3.0",
+        "autoprefixer": "^10.7.1",
+        "bun-types": "^1.4.5",
+        "postcss": "^8.5.35",
+        "tailwindcss": "^4.3.5",
+        "typescript": "^7.0.2"
     },
     "engines": {
         "bun": ">=1.0.0"

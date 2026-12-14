@@ -42,7 +42,7 @@ export type Handler<
     TResponse = any
 > = (ctx: KilatContext<TParams, TBody>) => TResponse | Promise<TResponse>;
 
-export type ErrorHandler = (error: unknown, ctx: RouteContext) => Response | Promise<Response>;
+export type ErrorHandler = (error: unknown, ctx: KilatContext) => Response | Promise<Response>;
 
 export interface RouteOptions<TBody = any> {
     body?: StandardSchemaV1<unknown, TBody> | any;
@@ -183,6 +183,48 @@ export class KilatContext<
 
     redirect(url: string, status: number = 302): Response {
         return Response.redirect(url, status);
+    }
+
+    cookie(name: string): string | undefined {
+        const cookieHeader = this.request.headers.get("cookie");
+        if (!cookieHeader) return undefined;
+        for (const part of cookieHeader.split(";")) {
+            const idx = part.indexOf("=");
+            if (idx === -1) continue;
+            const k = part.slice(0, idx).trim();
+            if (k === name) return decodeURIComponent(part.slice(idx + 1).trim());
+        }
+        return undefined;
+    }
+
+    sse(stream: AsyncIterable<string | { event?: string; data: unknown; id?: string }>): Response {
+        const encoder = new TextEncoder();
+        const readable = new ReadableStream({
+            async start(controller) {
+                try {
+                    for await (const item of stream) {
+                        if (typeof item === "string") {
+                            controller.enqueue(encoder.encode(`data: ${item}\n\n`));
+                        } else {
+                            let chunk = "";
+                            if (item.id) chunk += `id: ${item.id}\n`;
+                            if (item.event) chunk += `event: ${item.event}\n`;
+                            const payload = typeof item.data === "string" ? item.data : JSON.stringify(item.data);
+                            chunk += `data: ${payload}\n\n`;
+                            controller.enqueue(encoder.encode(chunk));
+                        }
+                    }
+                    controller.close();
+                } catch (err) {
+                    controller.error(err);
+                }
+            },
+        });
+        const headers = new Headers(this._headers);
+        headers.set("Content-Type", "text/event-stream; charset=utf-8");
+        headers.set("Cache-Control", "no-cache");
+        headers.set("Connection", "keep-alive");
+        return new Response(readable, { status: this._status ?? 200, headers });
     }
 
     /** Apply any ctx.status() / ctx.header() overrides to an implicit return value */
@@ -926,12 +968,14 @@ export class KilatJS {
                   }
                 : undefined;
 
-        const server = Bun.serve({
+        const serveOpts: any = {
             port,
-            ...(nativeRoutes ? { routes: nativeRoutes } : {}),
-            ...(websocketConfig ? { websocket: websocketConfig } : {}),
-            fetch: (req, srv) => this.fetch(req, srv),
-        });
+            fetch: (req: Request, srv: any) => this.fetch(req, srv),
+        };
+        if (nativeRoutes) serveOpts.routes = nativeRoutes;
+        if (websocketConfig) serveOpts.websocket = websocketConfig;
+
+        const server = Bun.serve(serveOpts);
 
         if (callback) callback(server);
         return server;

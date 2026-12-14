@@ -219,16 +219,16 @@ export async function runCLI(args: string[] = process.argv.slice(2)) {
                     },
                     dependencies: {
                         "kilatjs": "latest",
-                        "react": "^18.2.0",
-                        "react-dom": "^18.2.0"
+                        "react": "^19.3.1",
+                        "react-dom": "^19.3.1"
                     },
                     devDependencies: {
-                        "@types/react": "^18.2.0",
-                        "@types/react-dom": "^18.2.0",
-                        "autoprefixer": "^10.4.0",
-                        "postcss": "^8.4.0",
-                        "tailwindcss": "^4.0.0",
-                        "typescript": "^5.0.0"
+                        "@types/react": "^19.3.4",
+                        "@types/react-dom": "^19.3.0",
+                        "autoprefixer": "^10.7.1",
+                        "postcss": "^8.5.35",
+                        "tailwindcss": "^4.3.5",
+                        "typescript": "^7.0.2"
                     }
                 }, null, 2),
 

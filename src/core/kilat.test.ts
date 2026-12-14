@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import KilatJS, { StandardSchemaV1 } from "./kilat";
 import { jwt, signJwt } from "../middleware/jwt";
 import { cors } from "../middleware/cors";
+import { recover, requestId, logger, rateLimit, timeout, compress, serveStatic } from "../middleware/production";
 
 describe("KilatJS Core & Parity", () => {
     it("handles static GET and JSON responses", async () => {
@@ -217,5 +218,82 @@ describe("KilatJS Core & Parity", () => {
         } finally {
             server.stop(true);
         }
+    });
+
+    it("supports production middlewares (recover, requestId, logger, rateLimit, timeout, compress, serveStatic) and SSE/cookie", async () => {
+        const logs: string[] = [];
+        const app = new KilatJS();
+        app.use(recover({ logError: false }));
+        app.use(requestId());
+        app.use(logger({ sink: (line) => logs.push(line) }));
+        app.use(rateLimit({ max: 2, windowMs: 10_000 }));
+        app.use(compress({ minBytes: 10 }));
+        app.use(serveStatic({ root: import.meta.dir, prefix: "/static" }));
+
+        app.get("/big", () => ({ message: "hello world ".repeat(20) }));
+        app.get("/cookie", (ctx) => ({ token: ctx.cookie("session") }));
+        app.get("/sse", (ctx) =>
+            ctx.sse(
+                (async function* () {
+                    yield { event: "ping", data: { ok: true } };
+                    yield "done";
+                })()
+            )
+        );
+        app.get("/slow", timeout({ ms: 20 }), async () => {
+            await Bun.sleep(60);
+            return { slow: true };
+        });
+
+        // Request 1: compress + requestId + logger
+        const r1 = await app.fetch(
+            new Request("http://localhost/big", { headers: { "Accept-Encoding": "gzip" } })
+        );
+        expect(r1.status).toBe(200);
+        expect(r1.headers.get("X-Request-ID")).toBeTruthy();
+        expect(r1.headers.get("Content-Encoding")).toBe("gzip");
+        expect(r1.headers.get("X-RateLimit-Remaining")).toBe("1");
+        expect(logs.length).toBeGreaterThanOrEqual(1);
+
+        // Request 2: cookie
+        const r2 = await app.fetch(
+            new Request("http://localhost/cookie", { headers: { Cookie: "session=abc123; theme=dark" } })
+        );
+        expect(await r2.json()).toEqual({ token: "abc123" });
+
+        // Request 3: rate limited -> 429
+        const r3 = await app.fetch(new Request("http://localhost/cookie"));
+        expect(r3.status).toBe(429);
+
+        // Timeout & SSE on separate app
+        const app2 = new KilatJS();
+        app2.get("/slow", timeout({ ms: 20 }), async () => {
+            await Bun.sleep(60);
+            return { ok: true };
+        });
+        app2.get("/sse", (ctx) =>
+            ctx.sse(
+                (async function* () {
+                    yield { event: "token", data: "hi" };
+                })()
+            )
+        );
+        app2.use(serveStatic({ root: import.meta.dir, prefix: "/static" }));
+
+        const slowRes = await app2.fetch(new Request("http://localhost/slow"));
+        expect(slowRes.status).toBe(504);
+
+        const sseRes = await app2.fetch(new Request("http://localhost/sse"));
+        expect(sseRes.headers.get("Content-Type")).toContain("text/event-stream");
+        expect(await sseRes.text()).toContain("event: token\ndata: hi\n\n");
+
+        // Path traversal blocked
+        const traversal = await app2.fetch(new Request("http://localhost/static/sub/..%2f..%2fpackage.json"));
+        expect(traversal.status).toBe(403);
+
+        // Valid static file served
+        const staticFile = await app2.fetch(new Request("http://localhost/static/index.ts"));
+        expect(staticFile.status).toBe(200);
+        expect(await staticFile.text()).toContain("KilatJS");
     });
 });
