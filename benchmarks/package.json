@@ -1,0 +1,8 @@
+{
+  "name": "kilatjs-benchmarks",
+  "private": true,
+  "dependencies": {
+    "elysia": "latest",
+    "hono": "latest"
+  }
+}
