@@ -26,6 +26,52 @@ export class HTTPException extends Error {
     }
 }
 
+// ==================== RFC 7807 Problem Details ====================
+
+export interface ProblemDetailInit {
+    type?: string;
+    title?: string;
+    status: number;
+    detail?: string;
+    instance?: string;
+    extensions?: Record<string, unknown>;
+}
+
+export class ProblemDetail extends Error {
+    readonly type: string;
+    readonly title: string;
+    readonly status: number;
+    readonly detail?: string;
+    readonly instance?: string;
+    readonly extensions?: Record<string, unknown>;
+
+    constructor(init: ProblemDetailInit) {
+        super(init.detail ?? init.title ?? `HTTP Error ${init.status}`);
+        this.name = "ProblemDetail";
+        this.status = init.status;
+        this.type = init.type ?? `https://httpstatuses.com/${init.status}`;
+        this.title = init.title ?? `HTTP ${init.status}`;
+        this.detail = init.detail;
+        this.instance = init.instance;
+        this.extensions = init.extensions;
+    }
+
+    getResponse(): Response {
+        const payload: Record<string, unknown> = {
+            type: this.type,
+            title: this.title,
+            status: this.status,
+        };
+        if (this.detail) payload.detail = this.detail;
+        if (this.instance) payload.instance = this.instance;
+        if (this.extensions) payload.extensions = this.extensions;
+        return new Response(JSON.stringify(payload), {
+            status: this.status,
+            headers: { "Content-Type": "application/problem+json" },
+        });
+    }
+}
+
 // ==================== Cookie Helpers (hono/cookie parity) ====================
 
 export interface CookieOptions {

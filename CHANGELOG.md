@@ -1,5 +1,12 @@
 # Changelog — KilatJS
 
+## [0.2.3] - 2026-12-15
+
+### Added
+- **RFC 7807 Problem Details**: `ProblemDetail` class returning `application/problem+json` (throwable in handlers/middlewares).
+- **Observability Middlewares**: `healthcheck()` (`/livez`, `/readyz`) and Prometheus `metrics()` (`/metrics`) exported from both `kilatjs/core` and `kilatjs/edge`.
+- **Graceful Shutdown**: `app.listenWithShutdown(port, callback?)` handling `SIGINT`/`SIGTERM`.
+
 ## [0.2.2] - 2026-12-15
 
 ### Added

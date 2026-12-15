@@ -1320,6 +1320,24 @@ export class KilatJS<TEnv = Record<string, any>> {
         if (callback) callback(server);
         return server;
     }
+
+    /**
+     * Start the server with automatic graceful shutdown on SIGINT / SIGTERM.
+     */
+    listenWithShutdown(port: number = 3000, callback?: (server: any) => void) {
+        const server = this.listen(port, callback);
+        const shutdown = () => {
+            try {
+                server.stop();
+            } catch {}
+            if (typeof process !== "undefined") process.exit(0);
+        };
+        if (typeof process !== "undefined" && typeof process.on === "function") {
+            process.on("SIGINT", shutdown);
+            process.on("SIGTERM", shutdown);
+        }
+        return server;
+    }
 }
 
 // Default export

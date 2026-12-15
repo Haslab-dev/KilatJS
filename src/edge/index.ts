@@ -202,3 +202,54 @@ export const timing = (): Middleware => {
         return withHeader(res, "Server-Timing", `total;dur=${(performance.now() - start).toFixed(2)}`);
     };
 };
+
+/** Kubernetes-style liveness (/livez) and readiness (/readyz) healthcheck middleware */
+export const healthcheck = (options: { liveness?: string; readiness?: string } = {}): Middleware => {
+    const live = options.liveness ?? "/livez";
+    const ready = options.readiness ?? "/readyz";
+    return async (ctx, next) => {
+        if (ctx.request.method === "GET") {
+            const p = new URL(ctx.request.url).pathname;
+            if (p === live || p === ready) {
+                return new Response("ok", { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+            }
+        }
+        return next();
+    };
+};
+
+/** Prometheus-compatible /metrics middleware (Edge + Bun compatible) */
+export const metrics = (options: { path?: string } = {}): Middleware => {
+    const metricsPath = options.path ?? "/metrics";
+    const store = new Map<string, { count: number; dur: number }>();
+
+    return async (ctx, next) => {
+        const p = new URL(ctx.request.url).pathname;
+        if (ctx.request.method === "GET" && p === metricsPath) {
+            let out = "# HELP kilat_http_requests_total Total HTTP requests processed\n# TYPE kilat_http_requests_total counter\n";
+            for (const [k, v] of store.entries()) {
+                const [method, path, status] = k.split("\0");
+                out += `kilat_http_requests_total{method="${method}",path="${path}",status="${status}"} ${v.count}\n`;
+            }
+            out += "# HELP kilat_http_request_duration_seconds_sum Total HTTP request duration in seconds\n# TYPE kilat_http_request_duration_seconds_sum counter\n";
+            for (const [k, v] of store.entries()) {
+                const [method, path, status] = k.split("\0");
+                out += `kilat_http_request_duration_seconds_sum{method="${method}",path="${path}",status="${status}"} ${v.dur.toFixed(6)}\n`;
+            }
+            return new Response(out, {
+                status: 200,
+                headers: { "Content-Type": "text/plain; version=0.0.4; charset=utf-8" },
+            });
+        }
+
+        const start = performance.now();
+        const res = await next();
+        const durSec = (performance.now() - start) / 1000;
+        const key = `${ctx.request.method}\0${p}\0${res.status}`;
+        const cur = store.get(key) ?? { count: 0, dur: 0 };
+        cur.count += 1;
+        cur.dur += durSec;
+        store.set(key, cur);
+        return res;
+    };
+};

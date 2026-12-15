@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { KilatJS, etag, secureHeaders, timing, recover, requestId } from "./index";
+import { KilatJS, etag, secureHeaders, timing, recover, requestId, healthcheck, metrics, ProblemDetail } from "./index";
 import { jsx, Fragment, raw } from "../jsx/jsx-runtime";
 
 describe("KilatJS Edge Runtime & JSX Runtime", () => {
@@ -84,5 +84,28 @@ describe("KilatJS Edge Runtime & JSX Runtime", () => {
         expect(rendered).toBe(
             '<article class="card"><h1>&lt;script&gt;alert(1)&lt;/script&gt;</h1><hr /><p>trusted</p></article>'
         );
+    });
+
+    it("supports RFC 7807 ProblemDetail, healthcheck, and Prometheus /metrics", async () => {
+        const app = new KilatJS();
+        app.use(healthcheck());
+        app.use(metrics());
+        app.get("/ok", (c) => c.json({ ok: true }));
+        app.get("/problem", () => {
+            throw new ProblemDetail({ status: 422, title: "Validation Error", detail: "email required" });
+        });
+
+        expect((await app.request("/livez")).status).toBe(200);
+        expect((await app.request("/readyz")).status).toBe(200);
+
+        const rp = await app.request("/problem");
+        expect(rp.status).toBe(422);
+        expect(rp.headers.get("Content-Type")).toContain("application/problem+json");
+        expect(await rp.json()).toMatchObject({ status: 422, detail: "email required" });
+
+        await app.request("/ok");
+        const rm = await app.request("/metrics");
+        expect(rm.status).toBe(200);
+        expect(await rm.text()).toContain("kilat_http_requests_total");
     });
 });
