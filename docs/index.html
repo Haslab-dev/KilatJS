@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KilatJS — Bun-Native AOT Web API + HTML-First SSR with HonoJS v4 Parity</title>
+  <meta name="description" content="A lightning-fast Bun-native web framework combining AOT Bun.serve native route compilation, HTML-first React/HTMX SSR, WebSockets, StandardSchemaV1 validation, and full HonoJS v4 API &amp; helper parity." />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="#top" class="brand">
+        <span class="brand-mark"></span>
+        <span>KilatJS</span>
+        <span class="brand-ver">v0.2.0</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#install">Install</a>
+        <a href="#getting-started">Getting Started</a>
+        <a href="#docs">Docs</a>
+        <a href="#tutorial">Tutorial</a>
+        <a href="#examples">Examples</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="btn" href="https://github.com/Haslab-dev/KilatJS/releases" target="_blank" rel="noreferrer">Changelog</a>
+        <a class="btn btn-accent" href="https://github.com/Haslab-dev/KilatJS" target="_blank" rel="noreferrer">GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div>
+          <div class="hero-meta">
+            <span>Bun 1.4+ · TypeScript 7 · React 19</span>
+            <span>HonoJS v4 + Elysia Parity</span>
+            <span>MIT License</span>
+          </div>
+          <h1>AOT Bun-Native Speed. Full HonoJS v4 Parity.</h1>
+          <p class="lead" style="margin-top:20px;">A lightning-fast Bun-native web framework combining AOT Bun.serve native route compilation, HTML-first React/HTMX SSR, WebSockets, StandardSchemaV1 validation, and full HonoJS v4 API &amp; helper parity.</p>
+          <div class="install-bar">
+            <code id="hero-install">bun add kilatjs</code>
+            <button class="copy-btn" data-copy="hero-install">COPY</button>
+          </div>
+          <div class="hero-actions">
+            <a class="btn btn-accent" href="#getting-started">Get Started &rarr;</a>
+            <a class="btn" href="#docs">Read Documentation</a>
+            <a class="btn" href="https://www.npmjs.com/package/kilatjs" target="_blank" rel="noreferrer">npm Registry</a>
+          </div>
+        </div>
+
+        <aside class="bench-panel">
+          <div class="bench-head">
+            <h3>wrk Benchmark (GET /json)</h3>
+            <span class="mono">Apple M3 · Bun 1.4.4 · wrk -t4 -c64 -d3s</span>
+          </div>
+          <div class="bench-row primary">
+  <div class="bench-label">
+    <strong>KilatJS (AOT Native Routes)</strong>
+    <span>122,954 req/s &middot; 518us avg</span>
+  </div>
+  <div class="bench-track"><div class="bench-fill" style="width:100.0%"></div></div>
+</div><div class="bench-row">
+  <div class="bench-label">
+    <strong>Hono (Bun 1.4.4)</strong>
+    <span>115,674 req/s &middot; 552us avg</span>
+  </div>
+  <div class="bench-track"><div class="bench-fill" style="width:94.1%"></div></div>
+</div><div class="bench-row">
+  <div class="bench-label">
+    <strong>ElysiaJS (Bun 1.4.4)</strong>
+    <span>113,915 req/s &middot; 584us avg</span>
+  </div>
+  <div class="bench-track"><div class="bench-fill" style="width:92.6%"></div></div>
+</div>
+        </aside>
+      </div>
+
+      <div class="wrap grid-3">
+        <div class="card">
+  <span class="card-index">01</span>
+  <h3>AOT Bun.serve Compilation</h3>
+  <p>Compiles routes ahead-of-time into Bun&#x27;s native Zig route table, leading the Bun ecosystem on GET /json (122.9K req/s) and POST /json (95.3K req/s).</p>
+</div>
+<div class="card">
+  <span class="card-index">02</span>
+  <h3>Full HonoJS v4 Parity</h3>
+  <p>app.basePath(), app.on(), app.mount(), app.request(), path-scoped app.use(&#x27;/api/*&#x27;), c.req.*, c.set/get/var, HTTPException, and all official cookie/streaming/html/accepts/factory helpers.</p>
+</div>
+<div class="card">
+  <span class="card-index">03</span>
+  <h3>HTML-First SSR + WebSockets</h3>
+  <p>Built-in React 19 / HTMX server rendering, Tailwind CSS v4 integration, StandardSchemaV1 (Zod/Valibot/ArkType) validation, and native Bun WebSockets.</p>
+</div>
+      </div>
+    </section>
+
+    <section class="section" id="install">
+      <div class="wrap">
+        <span class="section-label">01 / Installation</span>
+        <h2>How to Install</h2>
+        <p class="lead">Install KilatJS with Bun (recommended) or scaffold a new full-stack project with the CLI.</p>
+        <div class="grid-2">
+          <div>
+            <h3>Prerequisites</h3>
+            <p class="lead" style="font-size:0.92rem;margin-bottom:12px;">Bun 1.2+ (tested on Bun 1.4.4).</p>
+            <div class="code-wrap">
+  <div class="code-head">
+    <span>Terminal — Install</span>
+    <button class="copy-btn" data-copy="inst-1">COPY</button>
+  </div>
+  <pre id="inst-1">bun add kilatjs
+# Or scaffold a full-stack SSR + API project:
+bunx kilat create my-app</pre>
+</div>
+          </div>
+          <div>
+            <h3>Verify Installation</h3>
+            <p class="lead" style="font-size:0.92rem;margin-bottom:12px;">Run the test suite or check package resolution immediately.</p>
+            <div class="code-wrap">
+  <div class="code-head">
+    <span>Terminal — Verify</span>
+    <button class="copy-btn" data-copy="inst-2">COPY</button>
+  </div>
+  <pre id="inst-2">bun test
+bun run typecheck</pre>
+</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="getting-started">
+      <div class="wrap">
+        <span class="section-label">02 / Quick Start</span>
+        <h2>Getting Started in 60 Seconds</h2>
+        <p class="lead">Create index.ts and start an AOT-compiled Bun API with full HonoJS ergonomics.</p>
+        <div class="grid-2">
+          <div class="code-wrap">
+  <div class="code-head">
+    <span>index.ts</span>
+    <button class="copy-btn" data-copy="qs-code">COPY</button>
+  </div>
+  <pre id="qs-code">import { KilatJS, cors, secureHeaders, requestId } from &quot;kilatjs/core&quot;;
+
+const app = new KilatJS();
+app.use(requestId());
+app.use(secureHeaders());
+app.use(cors());
+
+app.get(&quot;/&quot;, (c) =&gt; c.json({ message: &quot;Hello from KilatJS!&quot; }));
+app.get(&quot;/users/:id&quot;, (c) =&gt; c.json({ id: c.req.param(&quot;id&quot;), q: c.req.query(&quot;name&quot;) }));
+app.post(&quot;/echo&quot;, ({ body }) =&gt; ({ received: body }));
+
+app.listen(3000, (srv) =&gt; console.log(`Listening on ${srv.url}`));</pre>
+</div>
+          <div>
+            <div class="code-wrap">
+  <div class="code-head">
+    <span>Terminal — Run Server</span>
+    <button class="copy-btn" data-copy="qs-run">COPY</button>
+  </div>
+  <pre id="qs-run">bun run index.ts</pre>
+</div>
+            <div class="code-wrap">
+  <div class="code-head">
+    <span>Terminal — Test Endpoint</span>
+    <button class="copy-btn" data-copy="qs-curl">COPY</button>
+  </div>
+  <pre id="qs-curl">curl http://127.0.0.1:3000/
+curl &quot;http://127.0.0.1:3000/users/42?name=kilat&quot;</pre>
+</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="docs">
+      <div class="wrap">
+        <span class="section-label">03 / Reference</span>
+        <h2>Documentation</h2>
+        <p class="lead">Core API contract, routing, extractors, production middlewares, and Clean Architecture layout.</p>
+        <div class="docs-layout">
+          <aside class="docs-sidebar">
+            <a href="#doc-routing">Routing &amp; Groups</a>
+            <a href="#doc-context">Context &amp; Binding</a>
+            <a href="#doc-middleware">Built-in Middlewares</a>
+            <a href="#doc-architecture">Clean Architecture</a>
+          </aside>
+          <div>
+            <div class="doc-block" id="doc-routing">
+              <h3>Routing &amp; Route Groups</h3>
+              <p class="lead" style="font-size:0.94rem;">O(1) per-method static route maps paired with a per-method segment radix/trie for dynamic parameters and wildcards.</p>
+              <div class="code-wrap">
+  <div class="code-head">
+    <span>src/routes/api.ts</span>
+    <button class="copy-btn" data-copy="doc-r">COPY</button>
+  </div>
+  <pre id="doc-r">const api = app.basePath(&quot;/api/v1&quot;);
+api.get(&quot;/items&quot;, listItems);
+api.post(&quot;/items&quot;, { body: CreateItemSchema }, createItem);
+
+// Multi-method &amp; multi-path registration
+app.on([&quot;GET&quot;, &quot;POST&quot;], [&quot;/hook&quot;, &quot;/webhook&quot;], (c) =&gt; c.json({ ok: true }));
+
+// Mount any Web Standard fetch handler
+app.mount(&quot;/external&quot;, (req) =&gt; new Response(&quot;Handled externally&quot;));</pre>
+</div>
+            </div>
+
+            <div class="doc-block" id="doc-context">
+              <h3>Context, Extractors &amp; Responses</h3>
+              <p class="lead" style="font-size:0.94rem;">Zero-overhead lazy request parsing with typed binding, JSON/HTML/Text/Redirect responses, and streaming.</p>
+              <div class="code-wrap">
+  <div class="code-head">
+    <span>src/controllers/user.ts</span>
+    <button class="copy-btn" data-copy="doc-c">COPY</button>
+  </div>
+  <pre id="doc-c">import { setSignedCookie, getSignedCookie, HTTPException } from &quot;kilatjs/core&quot;;
+
+app.get(&quot;/session&quot;, async (c) =&gt; {
+    const sid = await getSignedCookie(c, &quot;secret&quot;, &quot;sid&quot;);
+    if (!sid) throw new HTTPException(401, { message: &quot;Unauthorized&quot; });
+    return c.json({ sid, role: c.get(&quot;role&quot;) });
+});</pre>
+</div>
+            </div>
+
+            <div class="doc-block" id="doc-middleware">
+              <h3>Built-in Production Middlewares</h3>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>Middleware</th><th>Purpose</th><th>Usage</th></tr></thead>
+                  <tbody><tr><td><code>cors / jwt</code></td><td>CORS + Web Crypto HMAC JWT auth</td><td><code>app.use(cors())</code></td></tr>
+<tr><td><code>basicAuth / bearerAuth</code></td><td>HTTP Basic &amp; Bearer token guards</td><td><code>app.use(&#x27;/api/*&#x27;, bearerAuth({ token }))</code></td></tr>
+<tr><td><code>secureHeaders / csrf</code></td><td>Helmet headers &amp; Origin CSRF validation</td><td><code>app.use(secureHeaders())</code></td></tr>
+<tr><td><code>etag / cache / compress</code></td><td>Native SHA-1 ETag, response cache, Bun.gzipSync</td><td><code>app.use(compress())</code></td></tr>
+<tr><td><code>rateLimit / timeout</code></td><td>Fixed-window limiter &amp; 504 timeout</td><td><code>app.use(rateLimit({ max: 100 }))</code></td></tr>
+<tr><td><code>recover / requestId</code></td><td>Exception recovery &amp; X-Request-ID</td><td><code>app.use(recover())</code></td></tr>
+<tr><td><code>logger / timing / prettyJSON</code></td><td>Request logs, Server-Timing, ?pretty JSON</td><td><code>app.use(timing())</code></td></tr>
+<tr><td><code>serveStatic / ipRestriction</code></td><td>Safe static files &amp; IP allow/deny lists</td><td><code>app.use(serveStatic({ root: &#x27;./public&#x27; }))</code></td></tr></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="doc-block" id="doc-architecture">
+              <h3>Idiomatic Clean Architecture</h3>
+              <p class="lead" style="font-size:0.94rem;">Follows the 5-layer Kilat Space Clean Architecture rule: Bootstrap &rarr; Transport &rarr; Service &rarr; Domain &larr; Infrastructure.</p>
+              <div class="code-wrap">
+  <div class="code-head">
+    <span>Project Layout</span>
+    <button class="copy-btn" data-copy="doc-arch">COPY</button>
+  </div>
+  <pre id="doc-arch">my-kilatjs-app/
+├── package.json
+├── tsconfig.json
+└── src/
+    ├── index.ts             # Bun server entry point
+    ├── app.ts               # KilatJS instance &amp; global middlewares
+    ├── routes/              # Modular routes &amp; schema validation
+    ├── controllers/         # Thin HTTP handlers
+    ├── services/            # Pure business logic (framework-agnostic)
+    ├── repositories/        # Drizzle / Prisma / Bun SQL
+    ├── middlewares/         # Auth, logger, CORS, error handler
+    └── db/                  # Table schemas &amp; DB connection</pre>
+</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="tutorial">
+      <div class="wrap">
+        <span class="section-label">04 / Step-by-Step Guide</span>
+        <h2>Tutorial: Production REST API</h2>
+        <p class="lead">Build a typed, production-hardened API with middlewares, validation, and in-memory testing.</p>
+        <div class="step-list">
+          <div class="step-item">
+  <div class="step-num">01</div>
+  <div>
+    <h3>Create App with Factory &amp; Scoped Middleware</h3>
+    <p class="lead" style="font-size:0.95rem;margin-bottom:8px;">Use Hono-compatible createFactory() and path-scoped auth.</p>
+    <div class="code-wrap">
+  <div class="code-head">
+    <span>src/app.ts</span>
+    <button class="copy-btn" data-copy="tut-0">COPY</button>
+  </div>
+  <pre id="tut-0">import { createFactory, bearerAuth, secureHeaders } from &quot;kilatjs/core&quot;;
+
+const factory = createFactory();
+export const app = factory.createApp();
+app.use(secureHeaders());
+app.use(&quot;/api/*&quot;, bearerAuth({ token: process.env.API_TOKEN! }));</pre>
+</div>
+  </div>
+</div>
+<div class="step-item">
+  <div class="step-num">02</div>
+  <div>
+    <h3>Validate Body with StandardSchemaV1</h3>
+    <p class="lead" style="font-size:0.95rem;margin-bottom:8px;">Works with Zod, Valibot, ArkType, or any Standard Schema V1 validator.</p>
+    <div class="code-wrap">
+  <div class="code-head">
+    <span>src/routes/items.ts</span>
+    <button class="copy-btn" data-copy="tut-1">COPY</button>
+  </div>
+  <pre id="tut-1">app.post(&quot;/api/items&quot;, { body: ItemSchema }, (c) =&gt; {
+    return c.json({ created: c.body }, 201);
+});</pre>
+</div>
+  </div>
+</div>
+<div class="step-item">
+  <div class="step-num">03</div>
+  <div>
+    <h3>Zero-Server Testing with app.request()</h3>
+    <p class="lead" style="font-size:0.95rem;margin-bottom:8px;">Test endpoints directly in bun test without starting a server.</p>
+    <div class="code-wrap">
+  <div class="code-head">
+    <span>src/app.test.ts</span>
+    <button class="copy-btn" data-copy="tut-2">COPY</button>
+  </div>
+  <pre id="tut-2">const res = await app.request(&quot;/api/items&quot;, {
+    method: &quot;POST&quot;,
+    headers: { Authorization: &quot;Bearer dev&quot;, &quot;Content-Type&quot;: &quot;application/json&quot; },
+    body: JSON.stringify({ name: &quot;Kilat&quot; }),
+});
+expect(res.status).toBe(201);</pre>
+</div>
+  </div>
+</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="examples">
+      <div class="wrap">
+        <span class="section-label">05 / Cookbook</span>
+        <h2>Examples</h2>
+        <p class="lead">Production-ready patterns you can copy directly into your service.</p>
+        <div data-tabs>
+          <div class="tabs"><button class="tab-btn active">SSE Streaming</button>
+<button class="tab-btn">XSS-Safe HTML Tag</button>
+<button class="tab-btn">Native WebSockets</button></div>
+          <div class="tab-panel active"><div class="code-wrap">
+  <div class="code-head">
+    <span>sse.ts</span>
+    <button class="copy-btn" data-copy="ex-0">COPY</button>
+  </div>
+  <pre id="ex-0">import { streamSSE } from &quot;kilatjs/core&quot;;
+
+app.get(&quot;/stream&quot;, (c) =&gt; streamSSE(c, async (s) =&gt; {
+    await s.writeSSE({ event: &quot;token&quot;, data: &quot;Hello&quot;, id: &quot;1&quot; });
+    await s.writeSSE({ event: &quot;done&quot;, data: &quot;[DONE]&quot; });
+}));</pre>
+</div></div>
+<div class="tab-panel"><div class="code-wrap">
+  <div class="code-head">
+    <span>html.ts</span>
+    <button class="copy-btn" data-copy="ex-1">COPY</button>
+  </div>
+  <pre id="ex-1">import { html, raw } from &quot;kilatjs/core&quot;;
+
+app.get(&quot;/page&quot;, (c) =&gt; {
+    const name = c.req.query(&quot;name&quot;) ?? &quot;Guest&quot;;
+    return c.html(html`&lt;h1&gt;Hello ${name}&lt;/h1&gt;${raw(&quot;&lt;p&gt;KilatJS SSR&lt;/p&gt;&quot;)}`);
+});</pre>
+</div></div>
+<div class="tab-panel"><div class="code-wrap">
+  <div class="code-head">
+    <span>ws.ts</span>
+    <button class="copy-btn" data-copy="ex-2">COPY</button>
+  </div>
+  <pre id="ex-2">app.ws(&quot;/chat&quot;, {
+    open(ws) { ws.send(&quot;connected&quot;); },
+    message(ws, msg) { ws.send(`echo: ${msg}`); },
+});</pre>
+</div></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap footer-grid">
+      <div>
+        <strong>KilatJS</strong> &middot; Part of the Kilat Web API Family &middot; MIT License
+      </div>
+      <div class="family-links">
+        <a href="https://haslab-dev.github.io/KilatGo/" target="_blank" rel="noreferrer">KilatGo</a>
+        <a href="https://haslab-dev.github.io/KilatRs/" target="_blank" rel="noreferrer">KilatRS</a>
+        <a href="https://haslab-dev.github.io/KilatJS/" target="_blank" rel="noreferrer">KilatJS</a>
+        <a href="https://haslab-dev.github.io/HasAPI/" target="_blank" rel="noreferrer">KilatPy</a>
+      </div>
+    </div>
+  </footer>
+  <script src="./app.js"></script>
+</body>
+</html>
