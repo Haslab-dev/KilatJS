@@ -104,25 +104,46 @@ function isStandardSchema(val: unknown): val is StandardSchemaV1 {
     return val !== null && typeof val === "object" && "~standard" in val;
 }
 
+export interface ExecutionContextLike {
+    waitUntil(promise: Promise<any>): void;
+    passThroughOnException?(): void;
+}
+
+export interface KilatEnv {
+    Bindings?: Record<string, any>;
+    Variables?: Record<string, any>;
+}
+
 /**
- * Lightweight RouteContext with lazy query, state, headers, and response helpers
+ * Lightweight RouteContext with lazy query, state, headers, edge env/executionCtx, and response helpers
  */
 export class KilatContext<
     TParams extends Record<string, string> = Record<string, string>,
-    TBody = any
+    TBody = any,
+    TEnv = Record<string, any>
 > implements RouteContext<TParams, TBody> {
     request: Request;
     params: TParams;
     body: TBody;
+    env: TEnv;
+    executionCtx: ExecutionContextLike | undefined;
     private _query: URLSearchParams | undefined;
     private _state: ServerGlobalState | undefined;
     private _status: number | undefined;
     private _headers: Headers | undefined;
 
-    constructor(request: Request, params: TParams = EMPTY_PARAMS as TParams, body: TBody = undefined as TBody) {
+    constructor(
+        request: Request,
+        params: TParams = EMPTY_PARAMS as TParams,
+        body: TBody = undefined as TBody,
+        env: TEnv = {} as TEnv,
+        executionCtx?: ExecutionContextLike
+    ) {
         this.request = request;
         this.params = params;
         this.body = body;
+        this.env = env;
+        this.executionCtx = executionCtx;
     }
 
     get query(): URLSearchParams {
@@ -564,17 +585,22 @@ export class KilatJS {
     }
 
     /**
-     * Hono `app.request(pathOrReq, init?)` parity: zero-server in-memory testing helper.
+     * Hono `app.request(pathOrReq, init?, env?, executionCtx?)` parity: zero-server in-memory testing helper.
      */
-    request(input: string | URL | Request, requestInit?: RequestInit): Promise<Response> | Response {
+    request(
+        input: string | URL | Request,
+        requestInit?: RequestInit,
+        env?: any,
+        executionCtx?: ExecutionContextLike
+    ): Promise<Response> | Response {
         if (input instanceof Request) {
-            return this.fetch(input);
+            return this.fetch(input, env, executionCtx);
         }
         const url =
             typeof input === "string" && !input.startsWith("http://") && !input.startsWith("https://")
                 ? `http://localhost${input.startsWith("/") ? input : `/${input}`}`
                 : input.toString();
-        return this.fetch(new Request(url, requestInit));
+        return this.fetch(new Request(url, requestInit), env, executionCtx);
     }
 
     /**
@@ -1021,9 +1047,9 @@ export class KilatJS {
     }
 
     /**
-     * Main fetch handler for Bun.serve
+     * Main fetch handler for Bun.serve, Cloudflare Workers (`fetch(req, env, ctx)`), Deno, and Web Standards.
      */
-    fetch(req: Request, server?: any): Response | Promise<Response> {
+    fetch(req: Request, envOrServer?: any, executionCtx?: ExecutionContextLike): Response | Promise<Response> {
         const rawUrl = req.url;
         let pathStart = 0;
         if (rawUrl.charCodeAt(0) !== 47) {
@@ -1038,17 +1064,19 @@ export class KilatJS {
             path = pathStart >= qIdx ? "/" : rawUrl.slice(pathStart, qIdx);
         }
 
-        if (server && this.wsRoutes.size > 0 && req.headers.get("upgrade") === "websocket") {
+        const isBunServer = Boolean(envOrServer && typeof envOrServer.upgrade === "function");
+        if (isBunServer && this.wsRoutes.size > 0 && req.headers.get("upgrade") === "websocket") {
             const wsHandlers = this.wsRoutes.get(path);
             if (wsHandlers) {
-                if (server.upgrade(req, { data: { path } })) {
+                if (envOrServer.upgrade(req, { data: { path } })) {
                     return undefined as unknown as Response;
                 }
                 return new Response("WebSocket upgrade failed", { status: 400 });
             }
         }
 
-        const ctx = new KilatContext(req);
+        const env = isBunServer ? {} : (envOrServer ?? {});
+        const ctx = new KilatContext(req, EMPTY_PARAMS, undefined, env, executionCtx);
         const method = req.method;
 
         if (this.globalMiddlewares.length === 0) {

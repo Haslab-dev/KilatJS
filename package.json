@@ -1,6 +1,6 @@
 {
     "name": "kilatjs",
-    "version": "0.2.0",
+    "version": "0.2.1",
     "description": "A Bun-native, HTML-first framework that renders real pages, treats UI frameworks as renderers, and makes SEO the default.",
     "main": "dist/index.js",
     "types": "dist/index.d.ts",
@@ -18,6 +18,26 @@
             "types": "./dist/core/index.d.ts",
             "import": "./dist/core/index.js",
             "require": "./dist/core/index.js"
+        },
+        "./edge": {
+            "types": "./dist/edge/index.d.ts",
+            "import": "./dist/edge/index.js",
+            "require": "./dist/edge/index.js"
+        },
+        "./jsx": {
+            "types": "./dist/jsx/jsx-runtime.d.ts",
+            "import": "./dist/jsx/jsx-runtime.js",
+            "require": "./dist/jsx/jsx-runtime.js"
+        },
+        "./jsx/jsx-runtime": {
+            "types": "./dist/jsx/jsx-runtime.d.ts",
+            "import": "./dist/jsx/jsx-runtime.js",
+            "require": "./dist/jsx/jsx-runtime.js"
+        },
+        "./jsx/jsx-dev-runtime": {
+            "types": "./dist/jsx/jsx-runtime.d.ts",
+            "import": "./dist/jsx/jsx-runtime.js",
+            "require": "./dist/jsx/jsx-runtime.js"
         }
     },
     "files": [
@@ -27,7 +47,8 @@
     ],
     "scripts": {
         "build": "bun run build:lib && bun run build:types",
-        "build:lib": "cd src && bun build index.ts cli.ts core/index.ts core/kilat.ts core/types.ts core/router.ts middleware/cors.ts middleware/jwt.ts middleware/swagger.ts middleware/production.ts middleware/hono.ts helpers/index.ts --outdir ../dist --external react --external react-dom --external fs --external path --external bun",
+        "build:lib": "cd src && bun build index.ts cli.ts core/index.ts core/kilat.ts core/types.ts core/router.ts edge/index.ts jsx/jsx-runtime.ts middleware/cors.ts middleware/jwt.ts middleware/swagger.ts middleware/production.ts middleware/hono.ts helpers/index.ts --outdir ../dist --external react --external react-dom --external fs --external path --external bun",
+        "prepare": "bun run build:lib",
         "build:types": "tsc --declaration --emitDeclarationOnly --outDir ./dist",
         "build:example": "cd example && bun run ../src/cli.ts build",
         "start": "cd example && bun run ../src/cli.ts dev --production",

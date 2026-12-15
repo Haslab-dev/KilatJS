@@ -1,5 +1,15 @@
 # Changelog — KilatJS
 
+## [0.2.1] - 2026-12-15
+
+### Added
+- **Cloudflare Workers / Edge Runtime (`kilatjs/edge`)**: Pure Web Standard entrypoint (`src/edge/index.ts`) with zero `node:*` imports and zero `Bun.*` APIs (uses Web Crypto `crypto.subtle` for ETag and `CompressionStream("gzip")` for compression).
+- **Typed Edge Bindings**: Added `c.env` and `c.executionCtx` (`waitUntil`) support to `KilatContext`, `app.fetch(req, env, executionCtx)`, and `app.request(path, init, env, executionCtx)`.
+- **Zero-Dependency JSX Runtime (`kilatjs/jsx`)**: Fast HTML-string JSX runtime (`jsx`, `jsxs`, `Fragment`, `raw`) with automatic XSS escaping for Cloudflare Workers & Bun (`"jsxImportSource": "kilatjs/jsx"`).
+
+### Fixed
+- **GitHub Install Resolution**: Added `"prepare": "bun run build:lib"` to `package.json` so installing via `github:Haslab-dev/KilatJS#v0.2.1` builds `dist/` automatically.
+
 ## [0.2.0] - 2026-12-15
 
 ### Added
