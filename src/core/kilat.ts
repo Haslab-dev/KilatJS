@@ -144,11 +144,122 @@ export class KilatContext<
         this._status = code;
     }
 
-    header(name: string, value: string): void {
+    header(name: string, value: string, options?: { append?: boolean }): void {
         if (this._headers === undefined) {
             this._headers = new Headers();
         }
-        this._headers.set(name, value);
+        if (options?.append) {
+            this._headers.append(name, value);
+        } else {
+            this._headers.set(name, value);
+        }
+    }
+
+    appendHeader(name: string, value: string): void {
+        if (this._headers === undefined) {
+            this._headers = new Headers();
+        }
+        this._headers.append(name, value);
+    }
+
+    /** Hono-compatible context variable setter */
+    set(key: string, value: any): void {
+        this.state[key] = value;
+    }
+
+    /** Hono-compatible context variable getter */
+    get(key: string): any {
+        return this._state ? this._state[key] : undefined;
+    }
+
+    /** Hono-compatible `c.var` read-only view of context variables */
+    get var(): ServerGlobalState {
+        return this.state;
+    }
+
+    /** Hono-compatible `c.req` request helper facade (lazy, zero overhead if unused) */
+    get req() {
+        const self = this;
+        return {
+            raw: self.request,
+            url: self.request.url,
+            method: self.request.method,
+            get path(): string {
+                const rawUrl = self.request.url;
+                const protoIdx = rawUrl.indexOf("://");
+                const pathStart = protoIdx === -1 ? 0 : rawUrl.indexOf("/", protoIdx + 3);
+                if (pathStart === -1) return "/";
+                const qIdx = rawUrl.indexOf("?", pathStart);
+                return qIdx === -1 ? rawUrl.slice(pathStart) : rawUrl.slice(pathStart, qIdx);
+            },
+            param(key?: string): any {
+                return key === undefined ? self.params : (self.params as Record<string, string>)[key];
+            },
+            query(key?: string): any {
+                if (key === undefined) {
+                    const out: Record<string, string> = {};
+                    self.query.forEach((v, k) => {
+                        out[k] = v;
+                    });
+                    return out;
+                }
+                return self.query.get(key) ?? undefined;
+            },
+            queries(key: string): string[] {
+                return self.query.getAll(key);
+            },
+            header(name?: string): any {
+                if (name === undefined) {
+                    const out: Record<string, string> = {};
+                    self.request.headers.forEach((v, k) => {
+                        out[k] = v;
+                    });
+                    return out;
+                }
+                return self.request.headers.get(name) ?? undefined;
+            },
+            json: <T = any>() => self.request.json() as Promise<T>,
+            text: () => self.request.text(),
+            arrayBuffer: () => self.request.arrayBuffer(),
+            blob: () => self.request.blob(),
+            async parseBody(): Promise<Record<string, string | File>> {
+                const ct = self.request.headers.get("content-type") || "";
+                const out: Record<string, string | File> = {};
+                if (ct.includes("multipart/form-data")) {
+                    const fd = await self.request.formData();
+                    fd.forEach((v, k) => {
+                        out[k] = v as string | File;
+                    });
+                } else if (ct.includes("application/x-www-form-urlencoded")) {
+                    const txt = await self.request.text();
+                    new URLSearchParams(txt).forEach((v, k) => {
+                        out[k] = v;
+                    });
+                }
+                return out;
+            },
+        };
+    }
+
+    /** Hono-compatible raw body / newResponse helper */
+    newResponse(
+        data: BodyInit | null,
+        status?: number,
+        headers?: Record<string, string>
+    ): Response {
+        const s = status ?? this._status ?? 200;
+        const h = new Headers(this._headers);
+        if (headers) {
+            for (const [k, v] of Object.entries(headers)) {
+                h.set(k, v);
+            }
+        }
+        return new Response(data, { status: s, headers: h });
+    }
+
+    /** Hono-compatible 404 helper */
+    notFound(): Response {
+        return Response.json({ error: "Not Found" }, NOT_FOUND_INIT);
     }
 
     json(data: any, status?: number): Response {
@@ -232,7 +343,16 @@ export class KilatContext<
         if (result instanceof Response) {
             if (this._headers !== undefined || this._status !== undefined) {
                 const headers = new Headers(result.headers);
-                this._headers?.forEach((v, k) => headers.set(k, v));
+                if (this._headers) {
+                    const existingCookies = headers.getSetCookie();
+                    for (const [k, v] of this._headers.entries()) {
+                        if (k.toLowerCase() === "set-cookie") {
+                            if (!existingCookies.includes(v)) headers.append(k, v);
+                        } else {
+                            headers.set(k, v);
+                        }
+                    }
+                }
                 return new Response(result.body, {
                     status: this._status ?? result.status,
                     statusText: result.statusText,
@@ -268,6 +388,9 @@ function toResponse(result: unknown): Response {
 }
 
 function toErrorResponse(error: any): Response {
+    if (error && typeof error.getResponse === "function") {
+        return error.getResponse();
+    }
     return Response.json(
         { error: error?.message || "Internal Server Error" },
         ERROR_INIT
@@ -275,6 +398,9 @@ function toErrorResponse(error: any): Response {
 }
 
 function toMiddlewareErrorResponse(error: any): Response {
+    if (error && typeof error.getResponse === "function") {
+        return error.getResponse();
+    }
     return Response.json(
         { error: error?.message || "Middleware Error" },
         ERROR_INIT
@@ -326,11 +452,129 @@ export class KilatJS {
     private hasAll = false;
 
     /**
-     * Use a global middleware
+     * Use a global or path-scoped middleware (Hono `app.use(path?, ...mws)` parity).
      */
-    use(middleware: Middleware): this {
-        this.globalMiddlewares.push(middleware);
+    use(pathOrMw: string | Middleware, ...rest: Middleware[]): this {
+        if (typeof pathOrMw === "string") {
+            const pattern = pathOrMw.endsWith("/*")
+                ? pathOrMw.slice(0, -1)
+                : pathOrMw === "*"
+                    ? "/"
+                    : pathOrMw;
+            const exact = !pathOrMw.includes("*");
+            for (const mw of rest) {
+                this.globalMiddlewares.push(async (ctx, next) => {
+                    const rawUrl = ctx.request.url;
+                    const protoIdx = rawUrl.indexOf("://");
+                    const pathStart = protoIdx === -1 ? 0 : rawUrl.indexOf("/", protoIdx + 3);
+                    const qIdx = pathStart === -1 ? -1 : rawUrl.indexOf("?", pathStart);
+                    const reqPath =
+                        pathStart === -1
+                            ? "/"
+                            : qIdx === -1
+                                ? rawUrl.slice(pathStart)
+                                : rawUrl.slice(pathStart, qIdx);
+                    const matched = exact
+                        ? reqPath === pattern
+                        : pattern === "/" || reqPath.startsWith(pattern) || reqPath === pattern.slice(0, -1);
+                    if (!matched) return next();
+                    return mw(ctx, next);
+                });
+            }
+        } else {
+            this.globalMiddlewares.push(pathOrMw, ...rest);
+        }
         return this;
+    }
+
+    /**
+     * Hono `app.on(method, path, ...handlers)` parity for registering custom/multiple methods & paths.
+     */
+    on(methods: string | string[], paths: string | string[], handler: Handler): this;
+    on(
+        methods: string | string[],
+        paths: string | string[],
+        ...args: Array<Middleware | Handler<any, any, any> | RouteOptions>
+    ): this;
+    on(
+        methods: string | string[],
+        paths: string | string[],
+        ...args: Array<Middleware | Handler<any, any, any> | RouteOptions>
+    ): this {
+        const methodList = Array.isArray(methods) ? methods : [methods];
+        const pathList = Array.isArray(paths) ? paths : [paths];
+        for (const m of methodList) {
+            for (const p of pathList) {
+                this.register(m.toUpperCase(), p, args);
+            }
+        }
+        return this;
+    }
+
+    /**
+     * Hono `app.basePath(prefix)` parity: returns a lightweight scoped view that registers routes under `prefix`.
+     */
+    basePath(prefix: string): KilatJS {
+        const parent = this;
+        const proxy = new Proxy(parent, {
+            get(target, prop, receiver) {
+                const methodNames = ["get", "post", "put", "delete", "patch", "options", "head", "all"];
+                if (typeof prop === "string" && methodNames.includes(prop)) {
+                    return (path: string, ...args: any[]) => {
+                        (target as any)[prop](joinPaths(prefix, path), ...args);
+                        return receiver;
+                    };
+                }
+                if (prop === "basePath") {
+                    return (sub: string) => target.basePath(joinPaths(prefix, sub));
+                }
+                if (prop === "route") {
+                    return (sub: string, subApp: KilatJS) => {
+                        target.route(joinPaths(prefix, sub), subApp);
+                        return receiver;
+                    };
+                }
+                const val = Reflect.get(target, prop, target);
+                return typeof val === "function" ? val.bind(target) : val;
+            },
+        });
+        return proxy;
+    }
+
+    /**
+     * Hono `app.mount(path, fetchHandler)` parity: mount any Web Standard fetch handler under `path`.
+     */
+    mount(
+        prefix: string,
+        handler: (req: Request) => Response | Promise<Response>
+    ): this {
+        const cleanPrefix = prefix === "/" ? "" : prefix.replace(/\/+$/, "");
+        const mountHandler: Handler = async (ctx) => {
+            const url = new URL(ctx.request.url);
+            const stripped = cleanPrefix && url.pathname.startsWith(cleanPrefix)
+                ? url.pathname.slice(cleanPrefix.length) || "/"
+                : url.pathname;
+            url.pathname = stripped;
+            const forwarded = new Request(url.toString(), ctx.request);
+            return handler(forwarded);
+        };
+        this.all(cleanPrefix || "/", mountHandler);
+        this.all(`${cleanPrefix}/**`, mountHandler);
+        return this;
+    }
+
+    /**
+     * Hono `app.request(pathOrReq, init?)` parity: zero-server in-memory testing helper.
+     */
+    request(input: string | URL | Request, requestInit?: RequestInit): Promise<Response> | Response {
+        if (input instanceof Request) {
+            return this.fetch(input);
+        }
+        const url =
+            typeof input === "string" && !input.startsWith("http://") && !input.startsWith("https://")
+                ? `http://localhost${input.startsWith("/") ? input : `/${input}`}`
+                : input.toString();
+        return this.fetch(new Request(url, requestInit));
     }
 
     /**
@@ -552,7 +796,7 @@ export class KilatJS {
         let shouldParseBody = Boolean(options?.parseBody || bodySchema);
         if (!shouldParseBody && (method === "POST" || method === "PUT" || method === "PATCH")) {
             const src = handler.toString();
-            if (src.includes(".body") || /\{\s*[^}]*\bbody\b/.test(src)) {
+            if (src.includes(".body") || /\(\s*\{\s*[^}]*\bbody\b/.test(src)) {
                 shouldParseBody = true;
             }
         }

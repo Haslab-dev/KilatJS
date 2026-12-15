@@ -27,7 +27,7 @@
     ],
     "scripts": {
         "build": "bun run build:lib && bun run build:types",
-        "build:lib": "cd src && bun build index.ts cli.ts core/index.ts core/kilat.ts core/types.ts core/router.ts middleware/cors.ts middleware/jwt.ts middleware/swagger.ts middleware/production.ts --outdir ../dist --external react --external react-dom --external fs --external path --external bun",
+        "build:lib": "cd src && bun build index.ts cli.ts core/index.ts core/kilat.ts core/types.ts core/router.ts middleware/cors.ts middleware/jwt.ts middleware/swagger.ts middleware/production.ts middleware/hono.ts helpers/index.ts --outdir ../dist --external react --external react-dom --external fs --external path --external bun",
         "build:types": "tsc --declaration --emitDeclarationOnly --outDir ./dist",
         "build:example": "cd example && bun run ../src/cli.ts build",
         "start": "cd example && bun run ../src/cli.ts dev --production",
