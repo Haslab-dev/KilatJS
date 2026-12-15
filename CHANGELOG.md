@@ -1,5 +1,12 @@
 # Changelog — KilatJS
 
+## [0.3.0] - 2026-12-15
+
+### Added
+- **Polyglot Observability**: `traceContext()` (W3C `traceparent`/`tracestate`) and `structuredLogger()` with automatic PII redaction (`redactPII`), exported in both `kilatjs/core` and `kilatjs/edge`.
+- **Production Resilience**: `idempotency()`, `concurrencyLimiter()` (RFC 7807 `503` + `Retry-After`), and `CircuitBreaker`.
+- **Modern HTTP**: Native **Zstd** (`Bun.zstdCompressSync`), Gzip, and Deflate compression in `compress()`, RFC 8594 `deprecation()`, and RFC 9110 Byte-Range (`206 Partial Content`) in `serveStatic()`.
+
 ## [0.2.3] - 2026-12-15
 
 ### Added

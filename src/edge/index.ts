@@ -16,6 +16,7 @@ export type {
 export * from "../middleware/cors";
 export * from "../middleware/jwt";
 export * from "../middleware/swagger";
+export * from "../middleware/resilience";
 export * from "../helpers";
 export * from "../core/types";
 

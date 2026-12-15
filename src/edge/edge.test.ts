@@ -1,5 +1,21 @@
 import { describe, expect, it } from "bun:test";
-import { KilatJS, etag, secureHeaders, timing, recover, requestId, healthcheck, metrics, ProblemDetail } from "./index";
+import {
+    KilatJS,
+    etag,
+    secureHeaders,
+    timing,
+    recover,
+    requestId,
+    healthcheck,
+    metrics,
+    ProblemDetail,
+    traceContext,
+    structuredLogger,
+    idempotency,
+    concurrencyLimiter,
+    CircuitBreaker,
+    deprecation,
+} from "./index";
 import { jsx, Fragment, raw } from "../jsx/jsx-runtime";
 
 describe("KilatJS Edge Runtime & JSX Runtime", () => {
@@ -107,5 +123,56 @@ describe("KilatJS Edge Runtime & JSX Runtime", () => {
         const rm = await app.request("/metrics");
         expect(rm.status).toBe(200);
         expect(await rm.text()).toContain("kilat_http_requests_total");
+    });
+
+    it("supports W3C traceContext, PII-redacted structuredLogger, idempotency, CircuitBreaker, concurrencyLimiter, and RFC 8594 deprecation", async () => {
+        const logs: string[] = [];
+        const cb = new CircuitBreaker(2, 40);
+        const app = new KilatJS();
+        app.use(traceContext());
+        app.use(structuredLogger({ sink: (line) => logs.push(line) }));
+        app.use(concurrencyLimiter({ maxInFlight: 10, retryAfterSeconds: 2 }));
+
+        let orderHits = 0;
+        app.post("/orders", idempotency(), (c) => c.json({ order: ++orderHits }, 201));
+
+        app.get(
+            "/v1/old",
+            deprecation({ sunset: "Fri, 01 Jan 2027 00:00:00 GMT", successorLink: "/v2/new" }),
+            (c) => c.json({ trace: c.state.traceId })
+        );
+
+        let fail = true;
+        app.get("/upstream", cb.middleware(), (c) =>
+            fail ? new ProblemDetail({ status: 502, title: "Bad Gateway" }).getResponse() : c.text("up")
+        );
+
+        // 1. W3C Trace Context + PII-redacted JSON log + RFC 8594
+        const r1 = await app.request("/v1/old", {
+            headers: {
+                traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+                Authorization: "Bearer super-secret-key",
+            },
+        });
+        expect(r1.headers.get("traceparent")).toStartWith("00-4bf92f3577b34da6a3ce929d0e0e4736-");
+        expect(r1.headers.get("Deprecation")).toBe("true");
+        expect(r1.headers.get("Sunset")).toContain("2027");
+        expect(logs[0]).not.toContain("super-secret-key");
+        expect(logs[0]).toContain("[REDACTED]");
+
+        // 2. Idempotency replay
+        const ro1 = await app.request("/orders", { method: "POST", headers: { "Idempotency-Key": "k-1" } });
+        expect(ro1.status).toBe(201);
+        const ro2 = await app.request("/orders", { method: "POST", headers: { "Idempotency-Key": "k-1" } });
+        expect(ro2.headers.get("Idempotency-Replayed")).toBe("true");
+        expect(orderHits).toBe(1);
+
+        // 3. Circuit Breaker
+        await app.request("/upstream");
+        await app.request("/upstream");
+        expect((await app.request("/upstream")).status).toBe(503);
+        await Bun.sleep(50);
+        fail = false;
+        expect((await app.request("/upstream")).status).toBe(200);
     });
 });

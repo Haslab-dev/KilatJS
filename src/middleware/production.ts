@@ -174,14 +174,21 @@ export interface CompressOptions {
 }
 
 /**
- * Gzip Compression middleware using Bun's native Bun.gzipSync
+ * Multi-encoding Compression middleware using Bun's native Zstd, Gzip, and Deflate.
  */
 export const compress = (options: CompressOptions = {}): Middleware => {
     const minBytes = options.minBytes ?? 256;
     return async (ctx, next) => {
         const res = await next();
         const acceptEncoding = ctx.request.headers.get("accept-encoding") || "";
-        if (!acceptEncoding.includes("gzip") || res.headers.has("content-encoding")) {
+        if (res.headers.has("content-encoding")) {
+            return res;
+        }
+
+        const wantsZstd = acceptEncoding.includes("zstd") && typeof (Bun as any).zstdCompressSync === "function";
+        const wantsGzip = acceptEncoding.includes("gzip");
+        const wantsDeflate = acceptEncoding.includes("deflate");
+        if (!wantsZstd && !wantsGzip && !wantsDeflate) {
             return res;
         }
 
@@ -194,9 +201,21 @@ export const compress = (options: CompressOptions = {}): Middleware => {
             });
         }
 
-        const compressed = Bun.gzipSync(raw);
+        let compressed: Uint8Array<ArrayBuffer>;
+        let encoding: string;
+        if (wantsZstd) {
+            compressed = (Bun as any).zstdCompressSync(raw);
+            encoding = "zstd";
+        } else if (wantsGzip) {
+            compressed = Bun.gzipSync(raw);
+            encoding = "gzip";
+        } else {
+            compressed = Bun.deflateSync(raw);
+            encoding = "deflate";
+        }
+
         const headers = new Headers(res.headers);
-        headers.set("Content-Encoding", "gzip");
+        headers.set("Content-Encoding", encoding);
         headers.set("Vary", "Accept-Encoding");
         headers.delete("Content-Length");
 
@@ -252,7 +271,33 @@ export const serveStatic = (options: ServeStaticOptions): Middleware => {
 
         const file = Bun.file(target);
         if (await file.exists()) {
-            return new Response(file);
+            const total = file.size;
+            const range = ctx.request.headers.get("range");
+            if (range && range.startsWith("bytes=")) {
+                const [sStr, eStr] = range.slice(6).split("-");
+                const start = parseInt(sStr, 10);
+                const end = eStr ? Math.min(parseInt(eStr, 10), total - 1) : total - 1;
+                if (Number.isNaN(start) || Number.isNaN(end) || start < 0 || start >= total || end < start) {
+                    return new Response(null, {
+                        status: 416,
+                        headers: { "Content-Range": `bytes */${total}` },
+                    });
+                }
+                return new Response(file.slice(start, end + 1), {
+                    status: 206,
+                    headers: {
+                        "Accept-Ranges": "bytes",
+                        "Content-Range": `bytes ${start}-${end}/${total}`,
+                        "Content-Type": file.type || "application/octet-stream",
+                    },
+                });
+            }
+            return new Response(file, {
+                headers: {
+                    "Accept-Ranges": "bytes",
+                    "Content-Type": file.type || "application/octet-stream",
+                },
+            });
         }
 
         return next();
