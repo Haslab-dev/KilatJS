@@ -39,10 +39,19 @@ export type TypedContext<
 export type Handler<
     TParams extends Record<string, string> = Record<string, string>,
     TBody = any,
-    TResponse = any
-> = (ctx: KilatContext<TParams, TBody>) => TResponse | Promise<TResponse>;
+    TResponse = any,
+    TEnv = Record<string, any>
+> = (ctx: KilatContext<TParams, TBody, TEnv>) => TResponse | Promise<TResponse>;
 
-export type ErrorHandler = (error: unknown, ctx: KilatContext) => Response | Promise<Response>;
+export type KilatMiddleware<TEnv = Record<string, any>> = (
+    ctx: KilatContext<Record<string, string>, any, TEnv>,
+    next: () => Promise<Response>
+) => Response | Promise<Response>;
+
+export type ErrorHandler<TEnv = Record<string, any>> = (
+    error: unknown,
+    ctx: KilatContext<Record<string, string>, any, TEnv>
+) => Response | Promise<Response>;
 
 export interface RouteOptions<TBody = any> {
     body?: StandardSchemaV1<unknown, TBody> | any;
@@ -102,6 +111,36 @@ const EMPTY_PARAMS: Record<string, string> = {};
 
 function isStandardSchema(val: unknown): val is StandardSchemaV1 {
     return val !== null && typeof val === "object" && "~standard" in val;
+}
+
+export interface KilatReq<TParams extends Record<string, string> = Record<string, string>> {
+    readonly raw: Request;
+    readonly url: string;
+    readonly method: string;
+    readonly path: string;
+    param(): TParams;
+    param(key: string): string | undefined;
+    query(): Record<string, string>;
+    query(key: string): string | undefined;
+    queries(key: string): string[];
+    header(): Record<string, string>;
+    header(name: string): string | undefined;
+    json<T = any>(): Promise<T>;
+    text(): Promise<string>;
+    arrayBuffer(): Promise<ArrayBuffer>;
+    blob(): Promise<Blob>;
+    formData(): Promise<FormData>;
+    parseBody(): Promise<Record<string, string | File>>;
+}
+
+export interface SetCookieOptions {
+    domain?: string;
+    expires?: Date;
+    httpOnly?: boolean;
+    maxAge?: number;
+    path?: string;
+    sameSite?: "Strict" | "Lax" | "None";
+    secure?: boolean;
 }
 
 export interface ExecutionContextLike {
@@ -199,7 +238,7 @@ export class KilatContext<
     }
 
     /** Hono-compatible `c.req` request helper facade (lazy, zero overhead if unused) */
-    get req() {
+    get req(): KilatReq<TParams> {
         const self = this;
         return {
             raw: self.request,
@@ -243,6 +282,7 @@ export class KilatContext<
             text: () => self.request.text(),
             arrayBuffer: () => self.request.arrayBuffer(),
             blob: () => self.request.blob(),
+            formData: () => self.request.formData(),
             async parseBody(): Promise<Record<string, string | File>> {
                 const ct = self.request.headers.get("content-type") || "";
                 const out: Record<string, string | File> = {};
@@ -327,6 +367,22 @@ export class KilatContext<
             if (k === name) return decodeURIComponent(part.slice(idx + 1).trim());
         }
         return undefined;
+    }
+
+    setCookie(name: string, value: string, opt: SetCookieOptions = {}): void {
+        let str = `${name}=${encodeURIComponent(value)}`;
+        if (opt.maxAge !== undefined) str += `; Max-Age=${Math.floor(opt.maxAge)}`;
+        if (opt.domain) str += `; Domain=${opt.domain}`;
+        if (opt.path) str += `; Path=${opt.path}`;
+        if (opt.expires) str += `; Expires=${opt.expires.toUTCString()}`;
+        if (opt.httpOnly) str += "; HttpOnly";
+        if (opt.secure) str += "; Secure";
+        if (opt.sameSite) str += `; SameSite=${opt.sameSite}`;
+        this.appendHeader("Set-Cookie", str);
+    }
+
+    deleteCookie(name: string, opt: SetCookieOptions = {}): void {
+        this.setCookie(name, "", { ...opt, maxAge: 0, expires: new Date(0) });
     }
 
     sse(stream: AsyncIterable<string | { event?: string; data: unknown; id?: string }>): Response {
@@ -446,11 +502,11 @@ function isDynamicPath(normalizedPath: string): boolean {
     return normalizedPath.includes(":") || normalizedPath.includes("*");
 }
 
-export class KilatJS {
+export class KilatJS<TEnv = Record<string, any>> {
     private routes: CompiledRoute[] = [];
-    private globalMiddlewares: Middleware[] = [];
-    private errorHandler: ErrorHandler | null = null;
-    private notFoundHandler: Handler | null = null;
+    private globalMiddlewares: Array<Middleware | KilatMiddleware<any>> = [];
+    private errorHandler: ErrorHandler<TEnv> | null = null;
+    private notFoundHandler: Handler<Record<string, string>, any, any, TEnv> | null = null;
     private wsRoutes = new Map<string, WebSocketHandlers>();
 
     // Per-method O(1) static route maps
@@ -475,7 +531,16 @@ export class KilatJS {
     /**
      * Use a global or path-scoped middleware (Hono `app.use(path?, ...mws)` parity).
      */
-    use(pathOrMw: string | Middleware, ...rest: Middleware[]): this {
+    use(mw: KilatMiddleware<TEnv>): this;
+    use(path: string, ...mws: Array<KilatMiddleware<TEnv>>): this;
+    use(
+        pathOrMw: string | Middleware | KilatMiddleware<TEnv>,
+        ...rest: Array<Middleware | KilatMiddleware<TEnv>>
+    ): this;
+    use(
+        pathOrMw: string | Middleware | KilatMiddleware<TEnv>,
+        ...rest: Array<Middleware | KilatMiddleware<TEnv>>
+    ): this {
         if (typeof pathOrMw === "string") {
             const pattern = pathOrMw.endsWith("/*")
                 ? pathOrMw.slice(0, -1)
@@ -484,7 +549,7 @@ export class KilatJS {
                     : pathOrMw;
             const exact = !pathOrMw.includes("*");
             for (const mw of rest) {
-                this.globalMiddlewares.push(async (ctx, next) => {
+                this.globalMiddlewares.push(async (ctx: KilatContext<any, any, any>, next: () => Promise<Response>) => {
                     const rawUrl = ctx.request.url;
                     const protoIdx = rawUrl.indexOf("://");
                     const pathStart = protoIdx === -1 ? 0 : rawUrl.indexOf("/", protoIdx + 3);
@@ -535,7 +600,7 @@ export class KilatJS {
     /**
      * Hono `app.basePath(prefix)` parity: returns a lightweight scoped view that registers routes under `prefix`.
      */
-    basePath(prefix: string): KilatJS {
+    basePath(prefix: string): KilatJS<TEnv> {
         const parent = this;
         const proxy = new Proxy(parent, {
             get(target, prop, receiver) {
@@ -570,7 +635,7 @@ export class KilatJS {
         handler: (req: Request) => Response | Promise<Response>
     ): this {
         const cleanPrefix = prefix === "/" ? "" : prefix.replace(/\/+$/, "");
-        const mountHandler: Handler = async (ctx) => {
+        const mountHandler: Handler<Record<string, string>, any, any, TEnv> = async (ctx) => {
             const url = new URL(ctx.request.url);
             const stripped = cleanPrefix && url.pathname.startsWith(cleanPrefix)
                 ? url.pathname.slice(cleanPrefix.length) || "/"
@@ -606,7 +671,7 @@ export class KilatJS {
     /**
      * Register a global error handler
      */
-    onError(handler: ErrorHandler): this {
+    onError(handler: ErrorHandler<TEnv>): this {
         this.errorHandler = handler;
         return this;
     }
@@ -614,7 +679,7 @@ export class KilatJS {
     /**
      * Register a custom 404 Not Found handler
      */
-    notFound(handler: Handler): this {
+    notFound(handler: Handler<Record<string, string>, any, any, TEnv>): this {
         this.notFoundHandler = handler;
         return this;
     }
@@ -622,8 +687,8 @@ export class KilatJS {
     /**
      * Group routes under a shared path prefix
      */
-    group(prefix: string, callback: (app: KilatJS) => void): this {
-        const sub = new KilatJS();
+    group(prefix: string, callback: (app: KilatJS<TEnv>) => void): this {
+        const sub = new KilatJS<TEnv>();
         callback(sub);
         return this.route(prefix, sub);
     }
@@ -631,14 +696,14 @@ export class KilatJS {
     /**
      * Mount a sub-application under a prefix
      */
-    route(prefix: string, subApp: KilatJS): this {
+    route(prefix: string, subApp: KilatJS<any>): this {
         for (const r of subApp.routes) {
             const fullPath = joinPaths(prefix, r.path);
             const combinedMiddlewares = [...subApp.globalMiddlewares, ...r.middlewares];
-            const args: Array<Middleware | Handler | RouteOptions> = [...combinedMiddlewares];
+            const args: Array<Middleware | KilatMiddleware<any> | Handler<any, any, any, any> | RouteOptions> = [...combinedMiddlewares];
             if (r.options) args.push(r.options);
             args.push(r.handler);
-            this.register(r.method, fullPath, args);
+            this.register(r.method, fullPath, args as any);
         }
         for (const [wsPath, wsHandlers] of subApp.wsRoutes) {
             this.ws(joinPaths(prefix, wsPath), wsHandlers);
@@ -861,39 +926,42 @@ export class KilatJS {
         return this;
     }
 
-    get<Path extends string>(path: Path, handler: Handler<ExtractParams<Path>>): this;
-    get<Path extends string>(path: Path, options: RouteOptions, handler: Handler<ExtractParams<Path>>): this;
-    get<Path extends string>(path: Path, m1: Middleware, handler: Handler<ExtractParams<Path>>): this;
-    get<Path extends string>(path: Path, m1: Middleware, options: RouteOptions, handler: Handler<ExtractParams<Path>>): this;
-    get(path: string, ...handlers: Array<Middleware | Handler<any, any, any> | RouteOptions>): this;
-    get(path: string, ...handlers: Array<Middleware | Handler<any, any, any> | RouteOptions>) { return this.register("GET", path, handlers); }
+    get<Path extends string>(path: Path, handler: Handler<ExtractParams<Path>, any, any, TEnv>): this;
+    get<Path extends string>(path: Path, options: RouteOptions, handler: Handler<ExtractParams<Path>, any, any, TEnv>): this;
+    get<Path extends string>(path: Path, m1: Middleware | KilatMiddleware<TEnv>, handler: Handler<ExtractParams<Path>, any, any, TEnv>): this;
+    get<Path extends string>(path: Path, m1: Middleware | KilatMiddleware<TEnv>, options: RouteOptions, handler: Handler<ExtractParams<Path>, any, any, TEnv>): this;
+    get(path: string, ...handlers: Array<Middleware | KilatMiddleware<TEnv> | Handler<any, any, any, TEnv> | RouteOptions>): this;
+    get(path: string, ...handlers: Array<Middleware | KilatMiddleware<TEnv> | Handler<any, any, any, TEnv> | RouteOptions>) { return this.register("GET", path, handlers as any); }
 
-    post<Path extends string, TBody = any>(path: Path, handler: Handler<ExtractParams<Path>, TBody>): this;
-    post<Path extends string, TBody = any>(path: Path, options: RouteOptions<TBody>, handler: Handler<ExtractParams<Path>, TBody>): this;
-    post<Path extends string, TBody = any>(path: Path, m1: Middleware, handler: Handler<ExtractParams<Path>, TBody>): this;
-    post<Path extends string, TBody = any>(path: Path, m1: Middleware, options: RouteOptions<TBody>, handler: Handler<ExtractParams<Path>, TBody>): this;
-    post(path: string, ...handlers: Array<Middleware | Handler<any, any, any> | RouteOptions>): this;
-    post(path: string, ...handlers: Array<Middleware | Handler<any, any, any> | RouteOptions>) { return this.register("POST", path, handlers); }
+    post<Path extends string, TBody = any>(path: Path, handler: Handler<ExtractParams<Path>, TBody, any, TEnv>): this;
+    post<Path extends string, TBody = any>(path: Path, options: RouteOptions<TBody>, handler: Handler<ExtractParams<Path>, TBody, any, TEnv>): this;
+    post<Path extends string, TBody = any>(path: Path, m1: Middleware | KilatMiddleware<TEnv>, handler: Handler<ExtractParams<Path>, TBody, any, TEnv>): this;
+    post<Path extends string, TBody = any>(path: Path, m1: Middleware | KilatMiddleware<TEnv>, options: RouteOptions<TBody>, handler: Handler<ExtractParams<Path>, TBody, any, TEnv>): this;
+    post(path: string, ...handlers: Array<Middleware | KilatMiddleware<TEnv> | Handler<any, any, any, TEnv> | RouteOptions>): this;
+    post(path: string, ...handlers: Array<Middleware | KilatMiddleware<TEnv> | Handler<any, any, any, TEnv> | RouteOptions>) { return this.register("POST", path, handlers as any); }
 
-    put<Path extends string, TBody = any>(path: Path, handler: Handler<ExtractParams<Path>, TBody>): this;
-    put<Path extends string, TBody = any>(path: Path, options: RouteOptions<TBody>, handler: Handler<ExtractParams<Path>, TBody>): this;
-    put(path: string, ...handlers: Array<Middleware | Handler<any, any, any> | RouteOptions>): this;
-    put(path: string, ...handlers: Array<Middleware | Handler<any, any, any> | RouteOptions>) { return this.register("PUT", path, handlers); }
+    put<Path extends string, TBody = any>(path: Path, handler: Handler<ExtractParams<Path>, TBody, any, TEnv>): this;
+    put<Path extends string, TBody = any>(path: Path, options: RouteOptions<TBody>, handler: Handler<ExtractParams<Path>, TBody, any, TEnv>): this;
+    put<Path extends string, TBody = any>(path: Path, m1: Middleware | KilatMiddleware<TEnv>, handler: Handler<ExtractParams<Path>, TBody, any, TEnv>): this;
+    put(path: string, ...handlers: Array<Middleware | KilatMiddleware<TEnv> | Handler<any, any, any, TEnv> | RouteOptions>): this;
+    put(path: string, ...handlers: Array<Middleware | KilatMiddleware<TEnv> | Handler<any, any, any, TEnv> | RouteOptions>) { return this.register("PUT", path, handlers as any); }
 
-    delete<Path extends string>(path: Path, handler: Handler<ExtractParams<Path>>): this;
-    delete<Path extends string>(path: Path, options: RouteOptions, handler: Handler<ExtractParams<Path>>): this;
-    delete(path: string, ...handlers: Array<Middleware | Handler<any, any, any> | RouteOptions>): this;
-    delete(path: string, ...handlers: Array<Middleware | Handler<any, any, any> | RouteOptions>) { return this.register("DELETE", path, handlers); }
+    delete<Path extends string>(path: Path, handler: Handler<ExtractParams<Path>, any, any, TEnv>): this;
+    delete<Path extends string>(path: Path, options: RouteOptions, handler: Handler<ExtractParams<Path>, any, any, TEnv>): this;
+    delete<Path extends string>(path: Path, m1: Middleware | KilatMiddleware<TEnv>, handler: Handler<ExtractParams<Path>, any, any, TEnv>): this;
+    delete(path: string, ...handlers: Array<Middleware | KilatMiddleware<TEnv> | Handler<any, any, any, TEnv> | RouteOptions>): this;
+    delete(path: string, ...handlers: Array<Middleware | KilatMiddleware<TEnv> | Handler<any, any, any, TEnv> | RouteOptions>) { return this.register("DELETE", path, handlers as any); }
 
-    patch<Path extends string, TBody = any>(path: Path, handler: Handler<ExtractParams<Path>, TBody>): this;
-    patch<Path extends string, TBody = any>(path: Path, options: RouteOptions<TBody>, handler: Handler<ExtractParams<Path>, TBody>): this;
-    patch(path: string, ...handlers: Array<Middleware | Handler<any, any, any> | RouteOptions>): this;
-    patch(path: string, ...handlers: Array<Middleware | Handler<any, any, any> | RouteOptions>) { return this.register("PATCH", path, handlers); }
+    patch<Path extends string, TBody = any>(path: Path, handler: Handler<ExtractParams<Path>, TBody, any, TEnv>): this;
+    patch<Path extends string, TBody = any>(path: Path, options: RouteOptions<TBody>, handler: Handler<ExtractParams<Path>, TBody, any, TEnv>): this;
+    patch<Path extends string, TBody = any>(path: Path, m1: Middleware | KilatMiddleware<TEnv>, handler: Handler<ExtractParams<Path>, TBody, any, TEnv>): this;
+    patch(path: string, ...handlers: Array<Middleware | KilatMiddleware<TEnv> | Handler<any, any, any, TEnv> | RouteOptions>): this;
+    patch(path: string, ...handlers: Array<Middleware | KilatMiddleware<TEnv> | Handler<any, any, any, TEnv> | RouteOptions>) { return this.register("PATCH", path, handlers as any); }
 
-    all<Path extends string>(path: Path, handler: Handler<ExtractParams<Path>>): this;
-    all<Path extends string>(path: Path, options: RouteOptions, handler: Handler<ExtractParams<Path>>): this;
-    all(path: string, ...handlers: Array<Middleware | Handler<any, any, any> | RouteOptions>): this;
-    all(path: string, ...handlers: Array<Middleware | Handler<any, any, any> | RouteOptions>) { return this.register("ALL", path, handlers); }
+    all<Path extends string>(path: Path, handler: Handler<ExtractParams<Path>, any, any, TEnv>): this;
+    all<Path extends string>(path: Path, options: RouteOptions, handler: Handler<ExtractParams<Path>, any, any, TEnv>): this;
+    all(path: string, ...handlers: Array<Middleware | KilatMiddleware<TEnv> | Handler<any, any, any, TEnv> | RouteOptions>): this;
+    all(path: string, ...handlers: Array<Middleware | KilatMiddleware<TEnv> | Handler<any, any, any, TEnv> | RouteOptions>) { return this.register("ALL", path, handlers as any); }
 
     /**
      * Get registered routes with documentation
@@ -942,10 +1010,10 @@ export class KilatJS {
         return null;
     }
 
-    private handleErr(error: unknown, ctx: KilatContext): Response | Promise<Response> {
+    private handleErr(error: unknown, ctx: KilatContext<any, any, any>): Response | Promise<Response> {
         if (this.errorHandler !== null) {
             try {
-                return this.errorHandler(error, ctx);
+                return this.errorHandler(error, ctx as KilatContext<Record<string, string>, any, TEnv>);
             } catch (e) {
                 return toErrorResponse(e);
             }
@@ -1030,10 +1098,10 @@ export class KilatJS {
         }
     }
 
-    private handleNotFound(ctx: KilatContext): Response | Promise<Response> {
+    private handleNotFound(ctx: KilatContext<any, any, any>): Response | Promise<Response> {
         if (this.notFoundHandler !== null) {
             try {
-                const res = this.notFoundHandler(ctx);
+                const res = this.notFoundHandler(ctx as KilatContext<Record<string, string>, any, TEnv>);
                 if (res instanceof Response) return res;
                 if (res !== null && typeof res === "object" && typeof (res as any).then === "function") {
                     return (res as Promise<unknown>).then(toResponse, (e) => this.handleErr(e, ctx));
@@ -1103,8 +1171,8 @@ export class KilatJS {
     }
 
     private executeMiddlewares(
-        middlewares: Middleware[],
-        ctx: RouteContext,
+        middlewares: Array<Middleware | KilatMiddleware<any>>,
+        ctx: KilatContext<any, any, any>,
         handler: () => Promise<Response>
     ): Promise<Response> {
         let index = -1;

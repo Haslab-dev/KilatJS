@@ -2,7 +2,17 @@
 // Zero `node:*` imports and zero `Bun.*` APIs.
 
 export { default as KilatJS, default, KilatContext } from "../core/kilat";
-export type { ExecutionContextLike, KilatEnv, StandardSchemaV1, Handler, ErrorHandler, RouteOptions } from "../core/kilat";
+export type {
+    ExecutionContextLike,
+    KilatEnv,
+    KilatMiddleware,
+    KilatReq,
+    SetCookieOptions,
+    StandardSchemaV1,
+    Handler,
+    ErrorHandler,
+    RouteOptions,
+} from "../core/kilat";
 export * from "../middleware/cors";
 export * from "../middleware/jwt";
 export * from "../middleware/swagger";

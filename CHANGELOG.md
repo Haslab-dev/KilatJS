@@ -1,5 +1,15 @@
 # Changelog — KilatJS
 
+## [0.2.2] - 2026-12-15
+
+### Added
+- **Generic `KilatJS<TEnv>` & `KilatMiddleware<TEnv>`**: Full automatic type inference for `c.env` and `c.req` across all routes and middlewares without needing manual casts or wrappers.
+- **Strict `KilatReq` Types & `c.req.formData()`**: Added `c.req.formData()` and strict overloaded return types (`string | undefined`) for `c.req.param(key)`, `c.req.query(key)`, and `c.req.header(name)`.
+- **Built-in `c.setCookie()` & `c.deleteCookie()`** directly on `KilatContext`.
+
+### Fixed
+- **Pure Web Standard `helpers/index.ts`**: Replaced Node `Buffer.from` in `hmacSign` with pure Web Standard `btoa` base64url encoding so `.d.ts` and edge bundles require zero Node globals.
+
 ## [0.2.1] - 2026-12-15
 
 ### Added

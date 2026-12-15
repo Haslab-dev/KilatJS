@@ -73,6 +73,14 @@ export function deleteCookie(c: KilatContext, name: string, opt: CookieOptions =
     setCookie(c, name, "", { ...opt, maxAge: 0, expires: new Date(0) });
 }
 
+function bytesToBase64Url(bytes: Uint8Array): string {
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) {
+        bin += String.fromCharCode(bytes[i]);
+    }
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
 async function hmacSign(value: string, secret: string): Promise<string> {
     const enc = new TextEncoder();
     const key = await crypto.subtle.importKey(
@@ -83,7 +91,7 @@ async function hmacSign(value: string, secret: string): Promise<string> {
         ["sign"]
     );
     const sig = await crypto.subtle.sign("HMAC", key, enc.encode(value));
-    return Buffer.from(sig).toString("base64url");
+    return bytesToBase64Url(new Uint8Array(sig));
 }
 
 export async function setSignedCookie(
