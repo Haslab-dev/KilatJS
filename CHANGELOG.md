@@ -1,5 +1,14 @@
 # Changelog — KilatJS
 
+## [0.4.0] - 2026-12-15
+
+### Added
+- **IoT Protocol Suite (`kilatjs/iot`)** — zero new dependencies:
+  - **MQTT v3.1.1 Embedded Broker**: Wire codec + `Bun.listen` TCP server (`CONNECT`, `CONNACK`, `PUBLISH` QoS 0/1, `PUBACK`, `SUBSCRIBE`, `SUBACK`, `UNSUBSCRIBE`, `PINGREQ`, `DISCONNECT`), `+`/`#` topic wildcards, Retained Messages, Last Will & Testament (LWT), `onAuth`, `handle()` topic router, and `sseBridge()` using `c.sse()`.
+  - **CoAP over UDP (RFC 7252)**: `CoapRouter` over `Bun.udpSocket` (`get`, `post`, `put`, `delete` with `:param` matching).
+  - **CBOR Codec (RFC 8949)**: Pure TypeScript `encodeCBOR` / `decodeCBOR` supporting ints, `bigint`, floats, bytes, strings, arrays, and objects.
+  - **IoT Gateway Helpers**: `ShadowStore` (desired/reported/delta with `$things/${id}/shadow/update/delta` MQTT sync) and `registerOTARoutes` (`/manifest.json` + Byte-Range `206` firmware downloads).
+
 ## [0.3.0] - 2026-12-15
 
 ### Added
