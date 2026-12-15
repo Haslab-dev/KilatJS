@@ -18,6 +18,39 @@ KilatJS is a server-first web framework inspired by the simplicity of PHP and th
 
 > **"Request → Load → Render HTML → Response. That's it."**
 
+📖 **Documentation:** [https://haslab-dev.github.io/KilatJS/](https://haslab-dev.github.io/KilatJS/)
+
+---
+
+## 🚀 v0.4.0 Edge, Resilience & IoT Suite
+
+KilatJS v0.4.0 expands beyond SSR & core APIs with zero-dependency subpaths:
+
+- **`kilatjs/edge`**: Web-standard edge adapter + observability/resilience middlewares (`ProblemDetail`, `metrics()`, `healthcheck()`, `traceContext()`, `structuredLogger()`, `idempotency()`, `concurrencyLimiter()`, `CircuitBreaker`, `compress()` with Zstd/Gzip/Deflate).
+- **`kilatjs/jsx`**: Zero-overhead automatic JSX runtime (`jsx`, `jsxs`, `Fragment`).
+- **`kilatjs/iot`**: Embedded MQTT v3.1.1 broker (`MqttBroker`), CoAP over UDP (`CoapRouter`), RFC 8949 CBOR (`encodeCBOR` / `decodeCBOR`), `ShadowStore`, and `registerOTARoutes` (`206 Partial Content`).
+
+```ts
+import { KilatJS } from "kilatjs/core";
+import { MqttBroker, registerOTARoutes } from "kilatjs/iot";
+
+const app = new KilatJS();
+const broker = new MqttBroker();
+
+broker.handle("telemetry/#", ({ topic, text }) => {
+  console.log(`[MQTT] ${topic}: ${text}`);
+});
+
+app.get("/events", broker.sseBridge("telemetry/#"));
+registerOTARoutes(app, "/ota", {
+  manifest: { version: "1.0.1" },
+  firmwareDir: "./firmware",
+});
+
+broker.listen(1883);
+app.listen(3000);
+```
+
 ---
 
 ## ⚡ Quick Start

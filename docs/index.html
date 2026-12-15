@@ -13,7 +13,7 @@
       <a href="#top" class="brand">
         <span class="brand-mark"></span>
         <span>KilatJS</span>
-        <span class="brand-ver">v0.2.0</span>
+        <span class="brand-ver">v0.4.0</span>
       </a>
       <nav class="nav-links">
         <a href="#install">Install</a>
@@ -187,6 +187,7 @@ curl &quot;http://127.0.0.1:3000/users/42?name=kilat&quot;</pre>
             <a href="#doc-routing">Routing &amp; Groups</a>
             <a href="#doc-context">Context &amp; Binding</a>
             <a href="#doc-middleware">Built-in Middlewares</a>
+            <a href="#doc-iot">IoT Suite (MQTT/CoAP/CBOR)</a>
             <a href="#doc-architecture">Clean Architecture</a>
           </aside>
           <div>
@@ -236,13 +237,48 @@ app.get(&quot;/session&quot;, async (c) =&gt; {
                   <tbody><tr><td><code>cors / jwt</code></td><td>CORS + Web Crypto HMAC JWT auth</td><td><code>app.use(cors())</code></td></tr>
 <tr><td><code>basicAuth / bearerAuth</code></td><td>HTTP Basic &amp; Bearer token guards</td><td><code>app.use(&#x27;/api/*&#x27;, bearerAuth({ token }))</code></td></tr>
 <tr><td><code>secureHeaders / csrf</code></td><td>Helmet headers &amp; Origin CSRF validation</td><td><code>app.use(secureHeaders())</code></td></tr>
-<tr><td><code>etag / cache / compress</code></td><td>Native SHA-1 ETag, response cache, Bun.gzipSync</td><td><code>app.use(compress())</code></td></tr>
+<tr><td><code>etag / cache / compress</code></td><td>Native SHA-1 ETag, response cache, Zstd / Gzip / Deflate</td><td><code>app.use(compress())</code></td></tr>
 <tr><td><code>rateLimit / timeout</code></td><td>Fixed-window limiter &amp; 504 timeout</td><td><code>app.use(rateLimit({ max: 100 }))</code></td></tr>
 <tr><td><code>recover / requestId</code></td><td>Exception recovery &amp; X-Request-ID</td><td><code>app.use(recover())</code></td></tr>
 <tr><td><code>logger / timing / prettyJSON</code></td><td>Request logs, Server-Timing, ?pretty JSON</td><td><code>app.use(timing())</code></td></tr>
-<tr><td><code>serveStatic / ipRestriction</code></td><td>Safe static files &amp; IP allow/deny lists</td><td><code>app.use(serveStatic({ root: &#x27;./public&#x27; }))</code></td></tr></tbody>
+<tr><td><code>serveStatic / ipRestriction</code></td><td>Safe static files &amp; IP allow/deny lists</td><td><code>app.use(serveStatic({ root: &#x27;./public&#x27; }))</code></td></tr>
+<tr><td><code>metrics / healthcheck</code></td><td>Prometheus /metrics &amp; health probes + RFC 7807 <code>ProblemDetail</code></td><td><code>app.use(healthcheck(), metrics())</code></td></tr>
+<tr><td><code>traceContext / structuredLogger</code></td><td>W3C traceparent &amp; PII-redacted JSON logs</td><td><code>app.use(traceContext(), structuredLogger())</code></td></tr>
+<tr><td><code>idempotency / concurrencyLimiter</code></td><td>Idempotency-Key cache, in-flight cap &amp; <code>CircuitBreaker</code></td><td><code>app.use(concurrencyLimiter({ maxInFlight: 64 }))</code></td></tr></tbody>
                 </table>
               </div>
+              <p class="lead" style="font-size:0.9rem;margin-top:12px;">Also includes <code>kilatjs/edge</code> (Web Standard / Cloudflare / Deno / Bun edge runtime) and <code>kilatjs/jsx</code> (zero-overhead automatic JSX runtime).</p>
+            </div>
+
+            <div class="doc-block" id="doc-iot">
+              <h3>IoT Suite (<code>kilatjs/iot</code>)</h3>
+              <p class="lead" style="font-size:0.94rem;">Zero-dependency Bun-native IoT primitives: Embedded MQTT v3.1.1 Broker (<code>MqttBroker</code> over <code>Bun.listen</code> with <code>handle</code>, <code>publish</code>, <code>sseBridge</code>, <code>listen</code>), CoAP over UDP (<code>CoapRouter</code> over <code>Bun.udpSocket</code>), RFC 8949 CBOR (<code>encodeCBOR</code>/<code>decodeCBOR</code>), <code>ShadowStore</code>, and <code>registerOTARoutes</code> (<code>206 Partial Content</code>).</p>
+              <div class="code-wrap">
+  <div class="code-head">
+    <span>src/iot-gateway.ts</span>
+    <button class="copy-btn" data-copy="doc-iot-code">COPY</button>
+  </div>
+  <pre id="doc-iot-code">import { KilatJS } from &quot;kilatjs/core&quot;;
+import { MqttBroker, CoapRouter, ShadowStore, encodeCBOR, decodeCBOR, registerOTARoutes } from &quot;kilatjs/iot&quot;;
+
+const app = new KilatJS();
+const broker = new MqttBroker();
+const shadows = new ShadowStore();
+
+broker.handle(&quot;devices/+/state&quot;, ({ topic, payload }) =&gt; {
+    const state = decodeCBOR(payload) as Record&lt;string, unknown&gt;;
+    shadows.updateReported(topic.split(&quot;/&quot;)[1]!, state);
+});
+
+app.get(&quot;/events&quot;, broker.sseBridge(&quot;devices/#&quot;));
+registerOTARoutes(app, &quot;/ota&quot;, { manifest: { version: &quot;1.0.1&quot; }, firmwareDir: &quot;./firmware&quot; });
+
+broker.listen(1883);
+const coap = new CoapRouter();
+coap.get(&quot;/ping&quot;, () =&gt; ({ payload: encodeCBOR({ ok: true }) }));
+await coap.listen(5683);
+app.listen(3000);</pre>
+</div>
             </div>
 
             <div class="doc-block" id="doc-architecture">
@@ -344,7 +380,8 @@ expect(res.status).toBe(201);</pre>
         <div data-tabs>
           <div class="tabs"><button class="tab-btn active">SSE Streaming</button>
 <button class="tab-btn">XSS-Safe HTML Tag</button>
-<button class="tab-btn">Native WebSockets</button></div>
+<button class="tab-btn">Native WebSockets</button>
+<button class="tab-btn">IoT MQTT Broker + SSE</button></div>
           <div class="tab-panel active"><div class="code-wrap">
   <div class="code-head">
     <span>sse.ts</span>
@@ -378,6 +415,30 @@ app.get(&quot;/page&quot;, (c) =&gt; {
     open(ws) { ws.send(&quot;connected&quot;); },
     message(ws, msg) { ws.send(`echo: ${msg}`); },
 });</pre>
+</div></div>
+<div class="tab-panel"><div class="code-wrap">
+  <div class="code-head">
+    <span>iot-mqtt-sse.ts</span>
+    <button class="copy-btn" data-copy="ex-3">COPY</button>
+  </div>
+  <pre id="ex-3">import { KilatJS } from &quot;kilatjs/core&quot;;
+import { MqttBroker } from &quot;kilatjs/iot&quot;;
+
+const app = new KilatJS();
+const broker = new MqttBroker();
+
+broker.handle(&quot;telemetry/#&quot;, ({ topic, text }) =&gt; {
+    console.log(`[MQTT] ${topic}: ${text}`);
+});
+
+app.get(&quot;/events&quot;, broker.sseBridge(&quot;telemetry/#&quot;));
+app.post(&quot;/cmd&quot;, async (c) =&gt; {
+    broker.publish(&quot;devices/cmd&quot;, await c.req.json());
+    return c.json({ ok: true });
+});
+
+broker.listen(1883);
+app.listen(3000);</pre>
 </div></div>
         </div>
       </div>
