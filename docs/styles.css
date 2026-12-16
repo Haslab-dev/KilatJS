@@ -159,3 +159,13 @@ footer { padding: 48px 0; color: var(--muted); font-size: 0.85rem; }
   .docs-sidebar { position: static; flex-direction: row; flex-wrap: wrap; border-left: none; border-bottom: 1px solid var(--border); padding: 0 0 12px 0; }
   .nav-links { display: none; }
 }
+
+/* Syntax Highlighting Tokens */
+.tok-kw { color: #FF7B72; font-weight: 500; }
+.tok-str { color: #A5D6FF; }
+.tok-cmt { color: #6E7681; font-style: italic; }
+.tok-num { color: #D9FF00; }
+.tok-type { color: #FFA657; }
+.tok-fn { color: #D2A8FF; }
+.tok-attr { color: #79C0FF; }
+.tok-op { color: #8B949E; }

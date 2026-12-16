@@ -35,11 +35,11 @@
         <div>
           <div class="hero-meta">
             <span>Bun 1.4+ · TypeScript 7 · React 19</span>
-            <span>HonoJS v4 + Elysia Parity</span>
+            <span>HonoJS v4 + Edge + IoT + MCP</span>
             <span>MIT License</span>
           </div>
-          <h1>AOT Bun-Native Speed. Full HonoJS v4 Parity.</h1>
-          <p class="lead" style="margin-top:20px;">A lightning-fast Bun-native web framework combining AOT Bun.serve native route compilation, HTML-first React/HTMX SSR, WebSockets, StandardSchemaV1 validation, and full HonoJS v4 API &amp; helper parity.</p>
+          <h1>AOT Bun-Native Speed. Full-Stack, Edge &amp; IoT.</h1>
+          <p class="lead" style="margin-top:20px;">A zero-dependency Bun-native web framework combining AOT Bun.serve route compilation, HTML-first JSX/React/HTMX SSR, WebSockets, StandardSchemaV1 validation, full HonoJS v4 parity, embedded MQTT/CoAP/CBOR IoT, MCP AI server, and production resilience.</p>
           <div class="install-bar">
             <code id="hero-install">bun add kilatjs</code>
             <button class="copy-btn" data-copy="hero-install">COPY</button>
@@ -86,13 +86,13 @@
 </div>
 <div class="card">
   <span class="card-index">02</span>
-  <h3>Full HonoJS v4 Parity</h3>
-  <p>app.basePath(), app.on(), app.mount(), app.request(), path-scoped app.use(&#x27;/api/*&#x27;), c.req.*, c.set/get/var, HTTPException, and all official cookie/streaming/html/accepts/factory helpers.</p>
+  <h3>Full HonoJS v4 &amp; Edge Parity</h3>
+  <p>app.basePath(), app.on(), app.mount(), app.request(), kilatjs/edge for Cloudflare/Deno/Bun, kilatjs/jsx runtime, HTTPException, ProblemDetail, and all official helpers.</p>
 </div>
 <div class="card">
   <span class="card-index">03</span>
-  <h3>HTML-First SSR + WebSockets</h3>
-  <p>Built-in React 19 / HTMX server rendering, Tailwind CSS v4 integration, StandardSchemaV1 (Zod/Valibot/ArkType) validation, and native Bun WebSockets.</p>
+  <h3>IoT, AI MCP &amp; Resilience</h3>
+  <p>Embedded MQTT v3.1.1 Broker (TCP/TLS/WS), CoAP UDP, RFC 8949 CBOR-RPC, ShadowStore, OTA, McpServer, JobQueue, CronScheduler, MemoryStore, and CircuitBreaker.</p>
 </div>
       </div>
     </section>
@@ -189,6 +189,7 @@ curl &quot;http://127.0.0.1:3000/users/42?name=kilat&quot;</pre>
             <a href="#doc-middleware">Built-in Middlewares</a>
             <a href="#doc-iot">IoT Suite (MQTT/CoAP/CBOR)</a>
             <a href="#doc-ai-jobs">Jobs, MCP, Store &amp; RPC</a>
+            <a href="#doc-parity">Kilat Space Parity</a>
             <a href="#doc-architecture">Clean Architecture</a>
           </aside>
           <div>
@@ -232,20 +233,27 @@ app.get(&quot;/session&quot;, async (c) =&gt; {
 
             <div class="doc-block" id="doc-middleware">
               <h3>Built-in Production Middlewares</h3>
+              <p class="lead" style="font-size:0.94rem;">Zero-dependency middlewares for security, Zstd compression, observability, fault tolerance, and webhook verification.</p>
               <div class="table-wrap">
                 <table>
-                  <thead><tr><th>Middleware</th><th>Purpose</th><th>Usage</th></tr></thead>
-                  <tbody><tr><td><code>cors / jwt</code></td><td>CORS + Web Crypto HMAC JWT auth</td><td><code>app.use(cors())</code></td></tr>
-<tr><td><code>basicAuth / bearerAuth</code></td><td>HTTP Basic &amp; Bearer token guards</td><td><code>app.use(&#x27;/api/*&#x27;, bearerAuth({ token }))</code></td></tr>
-<tr><td><code>secureHeaders / csrf</code></td><td>Helmet headers &amp; Origin CSRF validation</td><td><code>app.use(secureHeaders())</code></td></tr>
-<tr><td><code>etag / cache / compress</code></td><td>Native SHA-1 ETag, response cache, Zstd / Gzip / Deflate</td><td><code>app.use(compress())</code></td></tr>
-<tr><td><code>rateLimit / timeout</code></td><td>Fixed-window limiter &amp; 504 timeout</td><td><code>app.use(rateLimit({ max: 100 }))</code></td></tr>
-<tr><td><code>recover / requestId</code></td><td>Exception recovery &amp; X-Request-ID</td><td><code>app.use(recover())</code></td></tr>
-<tr><td><code>logger / timing / prettyJSON</code></td><td>Request logs, Server-Timing, ?pretty JSON</td><td><code>app.use(timing())</code></td></tr>
-<tr><td><code>serveStatic / ipRestriction</code></td><td>Safe static files &amp; IP allow/deny lists</td><td><code>app.use(serveStatic({ root: &#x27;./public&#x27; }))</code></td></tr>
-<tr><td><code>metrics / healthcheck</code></td><td>Prometheus /metrics &amp; health probes + RFC 7807 <code>ProblemDetail</code></td><td><code>app.use(healthcheck(), metrics())</code></td></tr>
-<tr><td><code>traceContext / structuredLogger</code></td><td>W3C traceparent &amp; PII-redacted JSON logs</td><td><code>app.use(traceContext(), structuredLogger())</code></td></tr>
-<tr><td><code>idempotency / concurrencyLimiter</code></td><td>Idempotency-Key cache, in-flight cap &amp; <code>CircuitBreaker</code></td><td><code>app.use(concurrencyLimiter({ maxInFlight: 64 }))</code></td></tr></tbody>
+                  <thead><tr><th>Middleware / Primitive</th><th>Purpose</th><th>Usage</th></tr></thead>
+                  <tbody>
+                    <tr><td><code>compress()</code></td><td>Native Zstd (<code>zstd</code>), Gzip &amp; Deflate response compression</td><td><code>app.use(compress())</code></td></tr>
+                    <tr><td><code>metrics()</code></td><td>Prometheus-compatible <code>/metrics</code> request counters &amp; latency histograms</td><td><code>app.use(metrics({ path: &quot;/metrics&quot; }))</code></td></tr>
+                    <tr><td><code>healthcheck()</code></td><td>Kubernetes-ready <code>/livez</code> &amp; <code>/readyz</code> probes + RFC 7807 <code>ProblemDetail</code></td><td><code>app.use(healthcheck())</code></td></tr>
+                    <tr><td><code>traceContext()</code></td><td>W3C <code>traceparent</code> propagation &amp; span ID injection</td><td><code>app.use(traceContext())</code></td></tr>
+                    <tr><td><code>structuredLogger()</code></td><td>JSON structured logs with automatic PII redaction (<code>redactPII</code>)</td><td><code>app.use(structuredLogger())</code></td></tr>
+                    <tr><td><code>idempotency()</code></td><td><code>Idempotency-Key</code> response caching for safe retries</td><td><code>app.use(idempotency({ ttlMs: 60000 }))</code></td></tr>
+                    <tr><td><code>concurrencyLimiter()</code></td><td>In-flight request cap with 503 backpressure</td><td><code>app.use(concurrencyLimiter({ maxInFlight: 64 }))</code></td></tr>
+                    <tr><td><code>CircuitBreaker</code></td><td>Closed/Open/Half-Open upstream fault isolation</td><td><code>await breaker.execute(() =&gt; fetch(url))</code></td></tr>
+                    <tr><td><code>webhookVerifier()</code></td><td>HMAC-SHA256 signature &amp; timestamp replay protection (<code>kilatjs/jobs</code>)</td><td><code>app.use(&quot;/hooks/*&quot;, webhookVerifier(secret))</code></td></tr>
+                    <tr><td><code>mtlsAuth()</code></td><td>Client certificate CN &amp; verification header guard (<code>kilatjs/iot</code>)</td><td><code>app.use(&quot;/secure/*&quot;, mtlsAuth({ allowedCNs }))</code></td></tr>
+                    <tr><td><code>cors / jwt / csrf</code></td><td>CORS, Web Crypto HMAC JWT auth, and Origin CSRF guard</td><td><code>app.use(cors(), secureHeaders())</code></td></tr>
+                    <tr><td><code>basicAuth / bearerAuth</code></td><td>HTTP Basic &amp; Bearer token authentication</td><td><code>app.use(&quot;/api/*&quot;, bearerAuth({ token }))</code></td></tr>
+                    <tr><td><code>etag / cache / rateLimit</code></td><td>Native SHA-1 ETag, response cache, and fixed-window rate limiter</td><td><code>app.use(rateLimit({ max: 100 }))</code></td></tr>
+                    <tr><td><code>timeout / recover / requestId</code></td><td>504 request timeout, exception recovery, and <code>X-Request-ID</code></td><td><code>app.use(recover(), requestId())</code></td></tr>
+                    <tr><td><code>serveStatic / ipRestriction</code></td><td>Safe static file serving, IP allow/deny lists, <code>deprecation()</code>, <code>timing()</code></td><td><code>app.use(serveStatic({ root: &quot;./public&quot; }))</code></td></tr>
+                  </tbody>
                 </table>
               </div>
               <p class="lead" style="font-size:0.9rem;margin-top:12px;">Also includes <code>kilatjs/edge</code> (Web Standard / Cloudflare / Deno / Bun edge runtime) and <code>kilatjs/jsx</code> (zero-overhead automatic JSX runtime).</p>
@@ -253,14 +261,14 @@ app.get(&quot;/session&quot;, async (c) =&gt; {
 
             <div class="doc-block" id="doc-iot">
               <h3>IoT Suite (<code>kilatjs/iot</code>)</h3>
-              <p class="lead" style="font-size:0.94rem;">Zero-dependency Bun-native IoT primitives: Embedded MQTT v3.1.1 Broker (<code>MqttBroker</code> over <code>Bun.listen</code> with <code>handle</code>, <code>publish</code>, <code>sseBridge</code>, <code>listen</code>), CoAP over UDP (<code>CoapRouter</code> over <code>Bun.udpSocket</code>), RFC 8949 CBOR (<code>encodeCBOR</code>/<code>decodeCBOR</code>), <code>ShadowStore</code>, and <code>registerOTARoutes</code> (<code>206 Partial Content</code>).</p>
+              <p class="lead" style="font-size:0.94rem;">Zero-dependency Bun-native IoT primitives: Embedded MQTT v3.1.1 Broker (<code>MqttBroker</code> over TCP <code>listen()</code>, TLS <code>listenTLS()</code>, and WebSocket <code>wsHandler()</code>), <code>mtlsAuth()</code>, CoAP over UDP (<code>CoapRouter</code>), RFC 8949 CBOR (<code>encodeCBOR</code>/<code>decodeCBOR</code>), <code>ShadowStore</code>, and <code>registerOTARoutes</code> (<code>206 Partial Content</code>).</p>
               <div class="code-wrap">
   <div class="code-head">
     <span>src/iot-gateway.ts</span>
     <button class="copy-btn" data-copy="doc-iot-code">COPY</button>
   </div>
-  <pre id="doc-iot-code">import { KilatJS } from &quot;kilatjs/core&quot;;
-import { MqttBroker, CoapRouter, ShadowStore, encodeCBOR, decodeCBOR, registerOTARoutes } from &quot;kilatjs/iot&quot;;
+  <pre id="doc-iot-code" data-lang="ts">import { KilatJS } from &quot;kilatjs/core&quot;;
+import { MqttBroker, CoapRouter, ShadowStore, mtlsAuth, encodeCBOR, decodeCBOR, registerOTARoutes } from &quot;kilatjs/iot&quot;;
 
 const app = new KilatJS();
 const broker = new MqttBroker();
@@ -271,10 +279,14 @@ broker.handle(&quot;devices/+/state&quot;, ({ topic, payload }) =&gt; {
     shadows.updateReported(topic.split(&quot;/&quot;)[1]!, state);
 });
 
+app.use(&quot;/ota/*&quot;, mtlsAuth({ allowedCNs: [&quot;gateway-01.iot.local&quot;] }));
 app.get(&quot;/events&quot;, broker.sseBridge(&quot;devices/#&quot;));
+app.ws(&quot;/mqtt&quot;, broker.wsHandler());
 registerOTARoutes(app, &quot;/ota&quot;, { manifest: { version: &quot;1.0.1&quot; }, firmwareDir: &quot;./firmware&quot; });
 
 broker.listen(1883);
+broker.listenTLS({ port: 8883, cert: Bun.file(&quot;./cert.pem&quot;), key: Bun.file(&quot;./key.pem&quot;) });
+
 const coap = new CoapRouter();
 coap.get(&quot;/ping&quot;, () =&gt; ({ payload: encodeCBOR({ ok: true }) }));
 await coap.listen(5683);
@@ -283,42 +295,59 @@ app.listen(3000);</pre>
             </div>
 
             <div class="doc-block" id="doc-ai-jobs">
-              <h3>Jobs, MCP, Store &amp; Edge Security (v0.5.0)</h3>
-              <p class="lead" style="font-size:0.94rem;">Production-ready zero-dependency primitives: unified <code>kilatjs/store</code> (<code>MemoryStore</code> with TTL/atomic counters), <code>kilatjs/jobs</code> (<code>JobQueue</code>, <code>CronScheduler</code>, HMAC <code>webhookVerifier</code>), <code>kilatjs/mcp</code> (<code>McpServer</code> JSON-RPC over HTTP), MQTT over WebSocket/TLS (<code>broker.wsHandler()</code>, <code>broker.listenTLS()</code>, <code>mtlsAuth()</code>), and typed binary <code>CborRpcServer</code> / <code>CborRpcClient</code>.</p>
+              <h3>Jobs, MCP, Store &amp; CBOR-RPC (v0.5.0)</h3>
+              <p class="lead" style="font-size:0.94rem;">Production-ready zero-dependency primitives: unified <code>kilatjs/store</code> (<code>MemoryStore</code> with TTL, CAS &amp; atomic counters), <code>kilatjs/jobs</code> (<code>JobQueue</code> with DLQ/retries, <code>CronScheduler</code>, HMAC <code>webhookVerifier</code> &amp; <code>deliverWebhook</code>), <code>kilatjs/mcp</code> (<code>McpServer</code> JSON-RPC 2.0 over HTTP), and typed binary <code>CborRpcServer</code> / <code>CborRpcClient</code>.</p>
               <div class="code-wrap">
   <div class="code-head">
     <span>src/v05-production.ts</span>
     <button class="copy-btn" data-copy="doc-v05-code">COPY</button>
   </div>
-  <pre id="doc-v05-code">import { KilatJS } from &quot;kilatjs/core&quot;;
+  <pre id="doc-v05-code" data-lang="ts">import { KilatJS } from &quot;kilatjs/core&quot;;
 import { MemoryStore } from &quot;kilatjs/store&quot;;
 import { JobQueue, CronScheduler, webhookVerifier } from &quot;kilatjs/jobs&quot;;
 import { McpServer } from &quot;kilatjs/mcp&quot;;
-import { MqttBroker, mtlsAuth, CborRpcServer, CborRpcClient } from &quot;kilatjs/iot&quot;;
+import { CborRpcServer, CborRpcClient } from &quot;kilatjs/iot&quot;;
 
 const app = new KilatJS();
-const store = new MemoryStore();
+const store = new MemoryStore({ defaultTtlMs: 60_000 });
 const queue = new JobQueue({ concurrency: 4, maxRetries: 3, backoffMs: 100 });
 const cron = new CronScheduler();
 
-queue.register(&quot;email.send&quot;, async (payload) =&gt; { /* ... */ });
-cron.schedule(&quot;*/5 * * * *&quot;, &quot;cleanup&quot;, () =&gt; store.cleanup?.());
+queue.register(&quot;email.send&quot;, async (payload) =&gt; {
+    await store.incr(&quot;emails:sent&quot;);
+});
+cron.schedule(&quot;*/5 * * * *&quot;, &quot;cleanup&quot;, () =&gt; store.cleanup());
 
 app.use(&quot;/hooks/*&quot;, webhookVerifier(process.env.WEBHOOK_SECRET!, 300));
-app.use(&quot;/secure/*&quot;, mtlsAuth({ allowedCNs: [&quot;device-01.iot.local&quot;] }));
 
 new McpServer(&quot;kilat-mcp&quot;, &quot;0.5.0&quot;)
     .tool(&quot;ping&quot;, &quot;Health check&quot;, {}, () =&gt; ({ ok: true }))
     .mount(app, &quot;/mcp&quot;);
 
-const broker = new MqttBroker();
-app.ws(&quot;/mqtt&quot;, broker.wsHandler());
-broker.listenTLS({ port: 8883, cert: &quot;...&quot;, key: &quot;...&quot; });
-
 const rpc = new CborRpcServer().register(&quot;add&quot;, (a: number, b: number) =&gt; a + b);
 rpc.mount(app, &quot;/rpc&quot;);
 const client = new CborRpcClient(&quot;http://localhost:3000/rpc&quot;);</pre>
 </div>
+            </div>
+
+            <div class="doc-block" id="doc-parity">
+              <h3>Kilat Space Parity Matrix</h3>
+              <p class="lead" style="font-size:0.94rem;">Consistent architecture, primitives, and ergonomics across the Kilat Web API Family.</p>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>Capability</th><th>KilatJS (Bun / TS)</th><th>KilatGo (Go)</th><th>KilatRS (Rust)</th><th>KilatPy (Python)</th></tr></thead>
+                  <tbody>
+                    <tr><td>Core Router &amp; AOT</td><td><code>KilatJS</code> (Bun.serve AOT)</td><td><code>kilat.Engine</code></td><td><code>KilatApp</code> (Axum/Hyper)</td><td><code>KilatPy</code> (ASGI)</td></tr>
+                    <tr><td>Edge / Portable Runtime</td><td><code>kilatjs/edge</code> + <code>kilatjs/jsx</code></td><td>Standard <code>net/http</code></td><td><code>no_std</code> / WasmEdge</td><td>ASGI / Workers</td></tr>
+                    <tr><td>Compression &amp; Probes</td><td>Zstd <code>compress()</code>, <code>metrics()</code>, <code>healthcheck()</code></td><td>Gzip/Zstd, Prometheus, Probes</td><td>Tower Zstd, Metrics, Probes</td><td>Gzip/Zstd, Metrics, Probes</td></tr>
+                    <tr><td>Resilience</td><td><code>CircuitBreaker</code>, <code>idempotency()</code>, <code>concurrencyLimiter()</code></td><td><code>CircuitBreaker</code>, Idempotency, Limiter</td><td><code>CircuitBreaker</code>, Idempotency, Limiter</td><td><code>CircuitBreaker</code>, Idempotency, Limiter</td></tr>
+                    <tr><td>Observability</td><td><code>traceContext()</code>, <code>structuredLogger()</code>, <code>ProblemDetail</code></td><td>W3C Trace, JSON Log, RFC 7807</td><td>Tracing, JSON Log, RFC 7807</td><td>TraceContext, StructLog, RFC 7807</td></tr>
+                    <tr><td>IoT Protocols</td><td><code>MqttBroker</code> (TCP/TLS/WS), <code>CoapRouter</code>, CBOR, Shadow, OTA</td><td>MQTT, CoAP, CBOR, Shadow, OTA</td><td>MQTT, CoAP, CBOR, Shadow, OTA</td><td>MQTT, CoAP, CBOR, Shadow, OTA</td></tr>
+                    <tr><td>Jobs, Cron &amp; Webhooks</td><td><code>JobQueue</code>, <code>CronScheduler</code>, <code>webhookVerifier()</code></td><td>Worker Pool, Cron, HMAC</td><td>Tokio Queue, Cron, HMAC</td><td>Async Queue, Cron, HMAC</td></tr>
+                    <tr><td>AI &amp; Binary RPC</td><td><code>McpServer</code>, <code>CborRpcServer</code>, <code>MemoryStore</code></td><td>MCP Server, CBOR-RPC, Store</td><td>MCP Server, CBOR-RPC, Store</td><td>MCP Server, CBOR-RPC, Store</td></tr>
+                  </tbody>
+                </table>
+              </div>
             </div>
 
             <div class="doc-block" id="doc-architecture">
@@ -418,67 +447,168 @@ expect(res.status).toBe(201);</pre>
         <h2>Examples</h2>
         <p class="lead">Production-ready patterns you can copy directly into your service.</p>
         <div data-tabs>
-          <div class="tabs"><button class="tab-btn active">SSE Streaming</button>
-<button class="tab-btn">XSS-Safe HTML Tag</button>
-<button class="tab-btn">Native WebSockets</button>
-<button class="tab-btn">IoT MQTT Broker + SSE</button></div>
+          <div class="tabs">
+            <button class="tab-btn active">Edge Worker &amp; JSX</button>
+            <button class="tab-btn">IoT MQTT Broker + WS + OTA</button>
+            <button class="tab-btn">AI MCP Server</button>
+            <button class="tab-btn">Jobs, Cron &amp; Webhooks</button>
+            <button class="tab-btn">CBOR-RPC &amp; Store</button>
+            <button class="tab-btn">mTLS &amp; Graceful Shutdown</button>
+          </div>
           <div class="tab-panel active"><div class="code-wrap">
   <div class="code-head">
-    <span>sse.ts</span>
+    <span>worker.tsx</span>
     <button class="copy-btn" data-copy="ex-0">COPY</button>
   </div>
-  <pre id="ex-0">import { streamSSE } from &quot;kilatjs/core&quot;;
+  <pre id="ex-0" data-lang="ts">import { KilatJS, compress, healthcheck, metrics, traceContext } from &quot;kilatjs/edge&quot;;
+import { jsx, raw } from &quot;kilatjs/jsx&quot;;
 
-app.get(&quot;/stream&quot;, (c) =&gt; streamSSE(c, async (s) =&gt; {
-    await s.writeSSE({ event: &quot;token&quot;, data: &quot;Hello&quot;, id: &quot;1&quot; });
-    await s.writeSSE({ event: &quot;done&quot;, data: &quot;[DONE]&quot; });
-}));</pre>
+const app = new KilatJS();
+app.use(traceContext(), compress(), healthcheck(), metrics());
+
+app.get(&quot;/&quot;, (c) =&gt; {
+    const name = c.req.query(&quot;name&quot;) ?? &quot;Edge&quot;;
+    const page = jsx(&quot;main&quot;, {
+        children: [
+            jsx(&quot;h1&quot;, { children: `Hello ${name}` }),
+            raw(&quot;&lt;p&gt;Rendered on Cloudflare / Deno / Bun Edge&lt;/p&gt;&quot;),
+        ],
+    });
+    return c.html(page.toString());
+});
+
+export default { fetch: (req: Request) =&gt; app.fetch(req) };</pre>
 </div></div>
-<div class="tab-panel"><div class="code-wrap">
+          <div class="tab-panel"><div class="code-wrap">
   <div class="code-head">
-    <span>html.ts</span>
+    <span>iot-mqtt-ws-ota.ts</span>
     <button class="copy-btn" data-copy="ex-1">COPY</button>
   </div>
-  <pre id="ex-1">import { html, raw } from &quot;kilatjs/core&quot;;
-
-app.get(&quot;/page&quot;, (c) =&gt; {
-    const name = c.req.query(&quot;name&quot;) ?? &quot;Guest&quot;;
-    return c.html(html`&lt;h1&gt;Hello ${name}&lt;/h1&gt;${raw(&quot;&lt;p&gt;KilatJS SSR&lt;/p&gt;&quot;)}`);
-});</pre>
-</div></div>
-<div class="tab-panel"><div class="code-wrap">
-  <div class="code-head">
-    <span>ws.ts</span>
-    <button class="copy-btn" data-copy="ex-2">COPY</button>
-  </div>
-  <pre id="ex-2">app.ws(&quot;/chat&quot;, {
-    open(ws) { ws.send(&quot;connected&quot;); },
-    message(ws, msg) { ws.send(`echo: ${msg}`); },
-});</pre>
-</div></div>
-<div class="tab-panel"><div class="code-wrap">
-  <div class="code-head">
-    <span>iot-mqtt-sse.ts</span>
-    <button class="copy-btn" data-copy="ex-3">COPY</button>
-  </div>
-  <pre id="ex-3">import { KilatJS } from &quot;kilatjs/core&quot;;
-import { MqttBroker } from &quot;kilatjs/iot&quot;;
+  <pre id="ex-1" data-lang="ts">import { KilatJS } from &quot;kilatjs/core&quot;;
+import { MqttBroker, ShadowStore, decodeCBOR, registerOTARoutes } from &quot;kilatjs/iot&quot;;
 
 const app = new KilatJS();
 const broker = new MqttBroker();
+const shadows = new ShadowStore();
 
-broker.handle(&quot;telemetry/#&quot;, ({ topic, text }) =&gt; {
-    console.log(`[MQTT] ${topic}: ${text}`);
+broker.handle(&quot;telemetry/+/state&quot;, ({ topic, payload }) =&gt; {
+    const deviceId = topic.split(&quot;/&quot;)[1]!;
+    shadows.updateReported(deviceId, decodeCBOR(payload) as Record&lt;string, unknown&gt;);
 });
 
+app.ws(&quot;/mqtt&quot;, broker.wsHandler());
 app.get(&quot;/events&quot;, broker.sseBridge(&quot;telemetry/#&quot;));
-app.post(&quot;/cmd&quot;, async (c) =&gt; {
-    broker.publish(&quot;devices/cmd&quot;, await c.req.json());
-    return c.json({ ok: true });
+registerOTARoutes(app, &quot;/ota&quot;, {
+    manifest: { version: &quot;0.5.0&quot; },
+    firmwareDir: &quot;./firmware&quot;,
 });
 
 broker.listen(1883);
 app.listen(3000);</pre>
+</div></div>
+          <div class="tab-panel"><div class="code-wrap">
+  <div class="code-head">
+    <span>mcp-server.ts</span>
+    <button class="copy-btn" data-copy="ex-2">COPY</button>
+  </div>
+  <pre id="ex-2" data-lang="ts">import { KilatJS } from &quot;kilatjs/core&quot;;
+import { McpServer } from &quot;kilatjs/mcp&quot;;
+
+const app = new KilatJS();
+
+const mcp = new McpServer(&quot;kilat-ai&quot;, &quot;0.5.0&quot;)
+    .tool(
+        &quot;device.status&quot;,
+        &quot;Fetch live device telemetry summary&quot;,
+        { type: &quot;object&quot;, properties: { id: { type: &quot;string&quot; } }, required: [&quot;id&quot;] },
+        async ({ id }: { id: string }) =&gt; ({ id, status: &quot;online&quot;, rssi: -54 })
+    )
+    .resource(&quot;kilat://docs/overview&quot;, &quot;Overview&quot;, &quot;text/plain&quot;, () =&gt; &quot;KilatJS v0.5.0&quot;)
+    .prompt(&quot;diagnose&quot;, &quot;Diagnose device&quot;, [{ name: &quot;id&quot;, required: true }], ({ id }) =&gt; [
+        { role: &quot;user&quot;, content: { type: &quot;text&quot;, text: `Inspect telemetry for ${id}` } },
+    ]);
+
+mcp.mount(app, &quot;/mcp&quot;);
+app.listen(3000);</pre>
+</div></div>
+          <div class="tab-panel"><div class="code-wrap">
+  <div class="code-head">
+    <span>jobs-cron-webhooks.ts</span>
+    <button class="copy-btn" data-copy="ex-3">COPY</button>
+  </div>
+  <pre id="ex-3" data-lang="ts">import { KilatJS } from &quot;kilatjs/core&quot;;
+import { JobQueue, CronScheduler, webhookVerifier, deliverWebhook } from &quot;kilatjs/jobs&quot;;
+
+const app = new KilatJS();
+const queue = new JobQueue({ concurrency: 4, maxRetries: 3, backoffMs: 200 });
+const cron = new CronScheduler();
+
+queue.register(&quot;webhook.dispatch&quot;, async (payload: { url: string; event: unknown }) =&gt; {
+    await deliverWebhook(payload.url, payload.event, process.env.WEBHOOK_SECRET!);
+});
+
+cron.schedule(&quot;0 * * * *&quot;, &quot;hourly-digest&quot;, async () =&gt; {
+    await queue.enqueue(&quot;webhook.dispatch&quot;, { url: &quot;https://hooks.example.com&quot;, event: { ok: true } });
+});
+
+app.use(&quot;/hooks/*&quot;, webhookVerifier(process.env.WEBHOOK_SECRET!, 300));
+app.post(&quot;/hooks/inbound&quot;, async (c) =&gt; {
+    await queue.enqueue(&quot;webhook.dispatch&quot;, await c.req.json());
+    return c.json({ queued: true }, 202);
+});
+
+app.listen(3000);</pre>
+</div></div>
+          <div class="tab-panel"><div class="code-wrap">
+  <div class="code-head">
+    <span>cbor-rpc-store.ts</span>
+    <button class="copy-btn" data-copy="ex-4">COPY</button>
+  </div>
+  <pre id="ex-4" data-lang="ts">import { KilatJS } from &quot;kilatjs/core&quot;;
+import { MemoryStore } from &quot;kilatjs/store&quot;;
+import { CborRpcServer, CborRpcClient } from &quot;kilatjs/iot&quot;;
+
+const app = new KilatJS();
+const store = new MemoryStore({ defaultTtlMs: 30_000 });
+
+const rpc = new CborRpcServer()
+    .register(&quot;counter.incr&quot;, async (key: string) =&gt; store.incr(key))
+    .register(&quot;kv.set&quot;, async (key: string, val: unknown) =&gt; {
+        await store.set(key, val);
+        return { stored: true };
+    });
+
+rpc.mount(app, &quot;/rpc&quot;);
+app.listen(3000);
+
+// Typed binary CBOR-RPC client call
+const client = new CborRpcClient(&quot;http://127.0.0.1:3000/rpc&quot;);
+const count = await client.call&lt;number&gt;(&quot;counter.incr&quot;, &quot;hits&quot;);</pre>
+</div></div>
+          <div class="tab-panel"><div class="code-wrap">
+  <div class="code-head">
+    <span>mtls-shutdown.ts</span>
+    <button class="copy-btn" data-copy="ex-5">COPY</button>
+  </div>
+  <pre id="ex-5" data-lang="ts">import { KilatJS, healthcheck, metrics, concurrencyLimiter, CircuitBreaker } from &quot;kilatjs/core&quot;;
+import { MqttBroker, mtlsAuth } from &quot;kilatjs/iot&quot;;
+
+const app = new KilatJS();
+const breaker = new CircuitBreaker({ failureThreshold: 5, resetTimeoutMs: 15_000 });
+
+app.use(healthcheck(), metrics(), concurrencyLimiter({ maxInFlight: 128 }));
+app.use(&quot;/secure/*&quot;, mtlsAuth({ allowedCNs: [&quot;edge-node-01.kilat.local&quot;] }));
+
+app.get(&quot;/secure/upstream&quot;, async (c) =&gt; {
+    const data = await breaker.execute(() =&gt; fetch(&quot;https://api.internal/health&quot;).then((r) =&gt; r.json()));
+    return c.json({ ok: true, data });
+});
+
+const broker = new MqttBroker();
+broker.listenTLS({ port: 8883, cert: Bun.file(&quot;./cert.pem&quot;), key: Bun.file(&quot;./key.pem&quot;) });
+
+// Automatically drains and stops on SIGINT / SIGTERM
+app.listenWithShutdown(3000, (srv) =&gt; console.log(`mTLS ready on ${srv.url}`));</pre>
 </div></div>
         </div>
       </div>
