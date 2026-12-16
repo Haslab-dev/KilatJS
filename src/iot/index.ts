@@ -3,5 +3,8 @@
 
 export * from "./cbor";
 export * from "./mqtt";
+export * from "./mqtt_ws";
+export * from "./tls";
+export * from "./rpc";
 export * from "./coap";
 export * from "./gateway";

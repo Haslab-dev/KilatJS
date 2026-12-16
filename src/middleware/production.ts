@@ -1,5 +1,6 @@
 import { resolve, sep } from "path";
 import { Middleware } from "../core/types";
+import type { Store } from "../store";
 
 /**
  * Helper to safely clone and mutate headers on immutable Responses
@@ -89,10 +90,11 @@ export interface RateLimitOptions {
     max?: number;
     windowMs?: number;
     keyGenerator?: (req: Request) => string;
+    store?: Store;
 }
 
 /**
- * Fixed-window in-memory Rate Limiter middleware
+ * Fixed-window Rate Limiter middleware (in-memory by default, or backed by a custom Store)
  */
 export const rateLimit = (options: RateLimitOptions = {}): Middleware => {
     const max = options.max ?? 100;
@@ -104,21 +106,31 @@ export const rateLimit = (options: RateLimitOptions = {}): Middleware => {
             req.headers.get("x-real-ip") ||
             "global");
 
-    const store = new Map<string, { count: number; resetAt: number }>();
+    const memStore = new Map<string, { count: number; resetAt: number }>();
 
     return async (ctx, next) => {
         const key = keyGenerator(ctx.request);
-        const now = Date.now();
-        let entry = store.get(key);
-        if (!entry || now >= entry.resetAt) {
-            entry = { count: 0, resetAt: now + windowMs };
-            store.set(key, entry);
+        let count: number;
+        let retryAfterSec: number;
+
+        if (options.store) {
+            count = await options.store.incr(`ratelimit:${key}`, windowMs);
+            retryAfterSec = Math.ceil(windowMs / 1000);
+        } else {
+            const now = Date.now();
+            let entry = memStore.get(key);
+            if (!entry || now >= entry.resetAt) {
+                entry = { count: 0, resetAt: now + windowMs };
+                memStore.set(key, entry);
+            }
+            entry.count++;
+            count = entry.count;
+            retryAfterSec = Math.ceil((entry.resetAt - now) / 1000);
         }
 
-        entry.count++;
-        const remaining = Math.max(0, max - entry.count);
+        const remaining = Math.max(0, max - count);
 
-        if (entry.count > max) {
+        if (count > max) {
             return Response.json(
                 { error: "Too Many Requests" },
                 {
@@ -126,7 +138,7 @@ export const rateLimit = (options: RateLimitOptions = {}): Middleware => {
                     headers: {
                         "X-RateLimit-Limit": String(max),
                         "X-RateLimit-Remaining": "0",
-                        "Retry-After": String(Math.ceil((entry.resetAt - now) / 1000)),
+                        "Retry-After": String(retryAfterSec),
                     },
                 }
             );

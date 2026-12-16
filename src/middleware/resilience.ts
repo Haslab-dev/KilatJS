@@ -1,5 +1,6 @@
 import { Middleware } from "../core/types";
 import { ProblemDetail } from "../helpers";
+import { MemoryStore, type Store } from "../store";
 
 function withHeader(res: Response, name: string, value: string): Response {
     try {
@@ -132,12 +133,19 @@ export const structuredLogger = (options: StructuredLoggerOptions = {}): Middlew
 export interface IdempotencyOptions {
     ttlMs?: number;
     headerName?: string;
+    store?: Store;
+}
+
+interface IdempotencyRecord {
+    status: number;
+    headers: [string, string][];
+    body: ArrayBuffer | number[];
 }
 
 export const idempotency = (options: IdempotencyOptions = {}): Middleware => {
     const ttlMs = options.ttlMs ?? 24 * 60 * 60 * 1000;
     const headerName = options.headerName ?? "Idempotency-Key";
-    const store = new Map<string, { status: number; headers: [string, string][]; body: ArrayBuffer; expiresAt: number }>();
+    const store: Store = options.store ?? new MemoryStore();
 
     return async (ctx, next) => {
         const m = ctx.request.method;
@@ -147,19 +155,20 @@ export const idempotency = (options: IdempotencyOptions = {}): Middleware => {
 
         const path = new URL(ctx.request.url).pathname;
         const cacheKey = `${m}:${path}:${key}`;
-        const now = Date.now();
-        const hit = store.get(cacheKey);
-        if (hit && now < hit.expiresAt) {
+        const hit = await store.get<IdempotencyRecord>(cacheKey);
+        if (hit) {
             const headers = new Headers(hit.headers);
             headers.set("Idempotency-Replayed", "true");
-            return new Response(hit.body, { status: hit.status, headers });
+            const body = hit.body instanceof ArrayBuffer ? hit.body : new Uint8Array(hit.body);
+            return new Response(body, { status: hit.status, headers });
         }
 
         const res = await next();
         const body = await res.arrayBuffer();
         const hdrPairs: [string, string][] = [];
         res.headers.forEach((v, k) => hdrPairs.push([k, v]));
-        store.set(cacheKey, { status: res.status, headers: hdrPairs, body, expiresAt: now + ttlMs });
+        const storedBody = options.store ? Array.from(new Uint8Array(body)) : body;
+        await store.set<IdempotencyRecord>(cacheKey, { status: res.status, headers: hdrPairs, body: storedBody }, ttlMs);
         return new Response(body, { status: res.status, statusText: res.statusText, headers: new Headers(hdrPairs) });
     };
 };

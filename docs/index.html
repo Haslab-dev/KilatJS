@@ -13,7 +13,7 @@
       <a href="#top" class="brand">
         <span class="brand-mark"></span>
         <span>KilatJS</span>
-        <span class="brand-ver">v0.4.0</span>
+        <span class="brand-ver">v0.5.0</span>
       </a>
       <nav class="nav-links">
         <a href="#install">Install</a>
@@ -188,6 +188,7 @@ curl &quot;http://127.0.0.1:3000/users/42?name=kilat&quot;</pre>
             <a href="#doc-context">Context &amp; Binding</a>
             <a href="#doc-middleware">Built-in Middlewares</a>
             <a href="#doc-iot">IoT Suite (MQTT/CoAP/CBOR)</a>
+            <a href="#doc-ai-jobs">Jobs, MCP, Store &amp; RPC</a>
             <a href="#doc-architecture">Clean Architecture</a>
           </aside>
           <div>
@@ -278,6 +279,45 @@ const coap = new CoapRouter();
 coap.get(&quot;/ping&quot;, () =&gt; ({ payload: encodeCBOR({ ok: true }) }));
 await coap.listen(5683);
 app.listen(3000);</pre>
+</div>
+            </div>
+
+            <div class="doc-block" id="doc-ai-jobs">
+              <h3>Jobs, MCP, Store &amp; Edge Security (v0.5.0)</h3>
+              <p class="lead" style="font-size:0.94rem;">Production-ready zero-dependency primitives: unified <code>kilatjs/store</code> (<code>MemoryStore</code> with TTL/atomic counters), <code>kilatjs/jobs</code> (<code>JobQueue</code>, <code>CronScheduler</code>, HMAC <code>webhookVerifier</code>), <code>kilatjs/mcp</code> (<code>McpServer</code> JSON-RPC over HTTP), MQTT over WebSocket/TLS (<code>broker.wsHandler()</code>, <code>broker.listenTLS()</code>, <code>mtlsAuth()</code>), and typed binary <code>CborRpcServer</code> / <code>CborRpcClient</code>.</p>
+              <div class="code-wrap">
+  <div class="code-head">
+    <span>src/v05-production.ts</span>
+    <button class="copy-btn" data-copy="doc-v05-code">COPY</button>
+  </div>
+  <pre id="doc-v05-code">import { KilatJS } from &quot;kilatjs/core&quot;;
+import { MemoryStore } from &quot;kilatjs/store&quot;;
+import { JobQueue, CronScheduler, webhookVerifier } from &quot;kilatjs/jobs&quot;;
+import { McpServer } from &quot;kilatjs/mcp&quot;;
+import { MqttBroker, mtlsAuth, CborRpcServer, CborRpcClient } from &quot;kilatjs/iot&quot;;
+
+const app = new KilatJS();
+const store = new MemoryStore();
+const queue = new JobQueue({ concurrency: 4, maxRetries: 3, backoffMs: 100 });
+const cron = new CronScheduler();
+
+queue.register(&quot;email.send&quot;, async (payload) =&gt; { /* ... */ });
+cron.schedule(&quot;*/5 * * * *&quot;, &quot;cleanup&quot;, () =&gt; store.cleanup?.());
+
+app.use(&quot;/hooks/*&quot;, webhookVerifier(process.env.WEBHOOK_SECRET!, 300));
+app.use(&quot;/secure/*&quot;, mtlsAuth({ allowedCNs: [&quot;device-01.iot.local&quot;] }));
+
+new McpServer(&quot;kilat-mcp&quot;, &quot;0.5.0&quot;)
+    .tool(&quot;ping&quot;, &quot;Health check&quot;, {}, () =&gt; ({ ok: true }))
+    .mount(app, &quot;/mcp&quot;);
+
+const broker = new MqttBroker();
+app.ws(&quot;/mqtt&quot;, broker.wsHandler());
+broker.listenTLS({ port: 8883, cert: &quot;...&quot;, key: &quot;...&quot; });
+
+const rpc = new CborRpcServer().register(&quot;add&quot;, (a: number, b: number) =&gt; a + b);
+rpc.mount(app, &quot;/rpc&quot;);
+const client = new CborRpcClient(&quot;http://localhost:3000/rpc&quot;);</pre>
 </div>
             </div>
 

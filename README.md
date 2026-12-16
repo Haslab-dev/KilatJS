@@ -22,9 +22,9 @@ KilatJS is a server-first web framework inspired by the simplicity of PHP and th
 
 ---
 
-## 🚀 v0.4.0 Edge, Resilience & IoT Suite
+## 🚀 v0.5.0 Edge, Resilience, AI & IoT Suite
 
-KilatJS v0.4.0 expands beyond SSR & core APIs with zero-dependency subpaths:
+KilatJS v0.5.0 expands beyond SSR & core APIs with zero-dependency subpaths:
 
 - **`kilatjs/edge`**: Web-standard edge adapter + observability/resilience middlewares (`ProblemDetail`, `metrics()`, `healthcheck()`, `traceContext()`, `structuredLogger()`, `idempotency()`, `concurrencyLimiter()`, `CircuitBreaker`, `compress()` with Zstd/Gzip/Deflate).
 - **`kilatjs/jsx`**: Zero-overhead automatic JSX runtime (`jsx`, `jsxs`, `Fragment`).
@@ -50,6 +50,14 @@ registerOTARoutes(app, "/ota", {
 broker.listen(1883);
 app.listen(3000);
 ```
+
+### v0.5.0 Production, AI & Edge Security (`kilatjs/store`, `kilatjs/jobs`, `kilatjs/mcp`, MQTT-WS/mTLS, CBOR-RPC)
+
+- **`kilatjs/store`**: Unified `Store` interface and `MemoryStore` (TTL expiration, atomic `incr`, shared by `rateLimit`, `idempotency`, and `ShadowStore`).
+- **`kilatjs/jobs`**: Background `JobQueue` (concurrency, exponential backoff retries, dead-letter tracking), `CronScheduler`, and HMAC-SHA256 `webhookVerifier` middleware.
+- **`kilatjs/mcp`**: `McpServer` for exposing typed tools & resources over MCP JSON-RPC (`mcp.mount(app, "/mcp")`).
+- **MQTT-WS & Edge Security (`kilatjs/iot`)**: Two-way MQTT over WebSocket (`app.ws("/mqtt", broker.wsHandler())`), TLS broker (`broker.listenTLS(...)`), and `mtlsAuth({ allowedCNs })` middleware.
+- **CBOR-RPC (`kilatjs/iot`)**: Lightweight binary RPC via `CborRpcServer` (`register`, `mount`) and `CborRpcClient` (`call`).
 
 ---
 

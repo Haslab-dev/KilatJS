@@ -3,6 +3,7 @@
 
 import { resolve, sep } from "path";
 import type { KilatJS } from "../core/kilat";
+import type { Store } from "../store";
 import type { MqttBroker } from "./mqtt";
 
 export interface DeviceShadow {
@@ -94,10 +95,17 @@ function mergeState(
 export class ShadowStore {
     private shadows = new Map<string, DeviceShadow>();
 
-    constructor(private broker?: MqttBroker) {}
+    constructor(private broker?: MqttBroker, private store?: Store) {}
 
     private ensureShadow(deviceId: string): DeviceShadow {
         let shadow = this.shadows.get(deviceId);
+        if (!shadow && this.store) {
+            const fromStore = this.store.get<DeviceShadow>(`shadow:${deviceId}`);
+            if (fromStore && !(fromStore instanceof Promise)) {
+                shadow = fromStore;
+                this.shadows.set(deviceId, shadow);
+            }
+        }
         if (!shadow) {
             shadow = {
                 deviceId,
@@ -121,7 +129,11 @@ export class ShadowStore {
         shadow.delta = computeDelta(shadow.desired, shadow.reported);
         shadow.version += 1;
         shadow.updatedAt = Date.now();
-        return this.cloneShadow(shadow);
+        const cloned = this.cloneShadow(shadow);
+        if (this.store) {
+            void this.store.set(`shadow:${deviceId}`, cloned);
+        }
+        return cloned;
     }
 
     /**
@@ -147,14 +159,25 @@ export class ShadowStore {
             );
         }
 
-        return this.cloneShadow(shadow);
+        const cloned = this.cloneShadow(shadow);
+        if (this.store) {
+            void this.store.set(`shadow:${deviceId}`, cloned);
+        }
+        return cloned;
     }
 
     /**
      * Get the current shadow document for a device.
      */
     get(deviceId: string): DeviceShadow | undefined {
-        const shadow = this.shadows.get(deviceId);
+        let shadow = this.shadows.get(deviceId);
+        if (!shadow && this.store) {
+            const fromStore = this.store.get<DeviceShadow>(`shadow:${deviceId}`);
+            if (fromStore && !(fromStore instanceof Promise)) {
+                shadow = fromStore;
+                this.shadows.set(deviceId, shadow);
+            }
+        }
         return shadow ? this.cloneShadow(shadow) : undefined;
     }
 

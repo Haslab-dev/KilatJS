@@ -2,7 +2,8 @@
 // Zero external dependencies.
 
 import type { Socket, TCPSocketListener } from "bun";
-import type { Handler, KilatContext } from "../core/kilat";
+import type { Handler, KilatContext, WebSocketHandlers } from "../core/kilat";
+import type { MtlsOptions } from "./tls";
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
@@ -521,8 +522,13 @@ export type MqttAuthHandler = (credentials: {
     password?: string;
 }) => boolean | Promise<boolean>;
 
+interface MqttTransport {
+    write(data: Uint8Array): void;
+    end(): void;
+}
+
 interface ClientState {
-    socket: Socket<ClientState>;
+    socket: MqttTransport;
     buffer: Uint8Array;
     connected: boolean;
     clientId: string;
@@ -584,53 +590,151 @@ export class MqttBroker {
         this.dispatchPublish(topic, bytes, retain, 0, false, undefined);
     }
 
+    private createSocketHandlers() {
+        const broker = this;
+        return {
+            open(socket: Socket<ClientState>) {
+                const state: ClientState = {
+                    socket: {
+                        write: (data: Uint8Array) => {
+                            socket.write(data);
+                        },
+                        end: () => {
+                            socket.end();
+                        },
+                    },
+                    buffer: new Uint8Array(0),
+                    connected: false,
+                    clientId: "",
+                    subscriptions: new Map(),
+                    gracefulDisconnect: false,
+                };
+                socket.data = state;
+                broker.clients.add(state);
+            },
+            data(socket: Socket<ClientState>, chunk: Buffer | Uint8Array) {
+                const state = socket.data;
+                const incoming = new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+                broker.feedBuffer(state, incoming);
+            },
+            close(socket: Socket<ClientState>) {
+                broker.handleDisconnect(socket.data);
+            },
+            error(socket: Socket<ClientState>) {
+                broker.handleDisconnect(socket.data);
+            },
+        };
+    }
+
+    private feedBuffer(state: ClientState, incoming: Uint8Array): void {
+        if (state.buffer.length === 0) {
+            state.buffer = incoming.slice();
+        } else {
+            const merged = new Uint8Array(state.buffer.length + incoming.length);
+            merged.set(state.buffer);
+            merged.set(incoming, state.buffer.length);
+            state.buffer = merged;
+        }
+        this.processBuffer(state);
+    }
+
     /**
      * Start listening for MQTT TCP connections using `Bun.listen`.
      */
     listen(port = 1883, hostname = "0.0.0.0"): { port: number; hostname: string; stop: () => void } {
-        const broker = this;
         this.listener = Bun.listen<ClientState>({
             hostname,
             port,
-            socket: {
-                open(socket) {
-                    const state: ClientState = {
-                        socket,
-                        buffer: new Uint8Array(0),
-                        connected: false,
-                        clientId: "",
-                        subscriptions: new Map(),
-                        gracefulDisconnect: false,
-                    };
-                    socket.data = state;
-                    broker.clients.add(state);
-                },
-                data(socket, chunk) {
-                    const state = socket.data;
-                    const incoming = new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
-                    if (state.buffer.length === 0) {
-                        state.buffer = incoming.slice();
-                    } else {
-                        const merged = new Uint8Array(state.buffer.length + incoming.length);
-                        merged.set(state.buffer);
-                        merged.set(incoming, state.buffer.length);
-                        state.buffer = merged;
-                    }
-                    broker.processBuffer(state);
-                },
-                close(socket) {
-                    broker.handleDisconnect(socket.data);
-                },
-                error(socket) {
-                    broker.handleDisconnect(socket.data);
-                },
-            },
+            socket: this.createSocketHandlers(),
         });
 
         return {
             port: this.listener.port,
             hostname: this.listener.hostname,
             stop: () => this.close(),
+        };
+    }
+
+    /**
+     * Start listening for MQTT over TLS / mTLS connections using `Bun.listen({ tls })`.
+     */
+    listenTLS(
+        port = 8883,
+        tlsOpts: MtlsOptions,
+        hostname = "0.0.0.0"
+    ): { port: number; hostname: string; stop: () => void } {
+        this.listener = Bun.listen<ClientState>({
+            hostname,
+            port,
+            tls: {
+                cert: tlsOpts.cert,
+                key: tlsOpts.key,
+                ca: tlsOpts.ca,
+                requestCert: tlsOpts.requestCert,
+                rejectUnauthorized: tlsOpts.rejectUnauthorized,
+            },
+            socket: this.createSocketHandlers(),
+        });
+
+        return {
+            port: this.listener.port,
+            hostname: this.listener.hostname,
+            stop: () => this.close(),
+        };
+    }
+
+    /**
+     * Create WebSocket handlers compatible with `app.ws("/mqtt", broker.wsHandler())`
+     * so MQTT-over-WebSockets (`ws://` / `wss://`) clients connect two-way to this broker.
+     */
+    wsHandler(): WebSocketHandlers {
+        const broker = this;
+        const wsStates = new WeakMap<object, ClientState>();
+
+        return {
+            open(ws: any) {
+                const state: ClientState = {
+                    socket: {
+                        write: (data: Uint8Array) => {
+                            if (typeof ws.sendBinary === "function") {
+                                ws.sendBinary(data);
+                            } else {
+                                ws.send(data);
+                            }
+                        },
+                        end: () => {
+                            try {
+                                ws.close();
+                            } catch {
+                                // ignore already-closed ws
+                            }
+                        },
+                    },
+                    buffer: new Uint8Array(0),
+                    connected: false,
+                    clientId: "",
+                    subscriptions: new Map(),
+                    gracefulDisconnect: false,
+                };
+                wsStates.set(ws, state);
+                broker.clients.add(state);
+            },
+            message(ws: any, msg: string | Buffer | Uint8Array) {
+                const state = wsStates.get(ws);
+                if (!state) return;
+                const incoming =
+                    typeof msg === "string"
+                        ? textEncoder.encode(msg)
+                        : new Uint8Array(msg.buffer, msg.byteOffset, msg.byteLength);
+                broker.feedBuffer(state, incoming);
+            },
+            close(ws: any) {
+                const state = wsStates.get(ws);
+                if (state) {
+                    broker.handleDisconnect(state);
+                    wsStates.delete(ws);
+                }
+            },
         };
     }
 

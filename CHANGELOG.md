@@ -1,5 +1,14 @@
 # Changelog — KilatJS
 
+## [0.5.0] - 2026-12-16
+
+### Added
+- **Unified `Store` Interface (`kilatjs/store`)**: `Store` (`get`, `set`, `delete`, `incr`) + `MemoryStore` with TTL expiration, wired into `idempotency`, `rateLimit`, and `ShadowStore`.
+- **Background Jobs, Cron & Webhooks (`kilatjs/jobs`)**: `JobQueue` (concurrency, exponential backoff retry, DLQ, graceful shutdown), `CronScheduler` (`every` + 5-field `schedule`), and Web Crypto HMAC-SHA256 `signWebhook` / `verifyWebhook` (anti-replay) / `webhookVerifier` / `deliverWebhook`.
+- **Model Context Protocol (`kilatjs/mcp`)**: Pure Web Standard `McpServer` (`.tool()`, `.resource()`, `.prompt()`, `.mount()`) serving JSON-RPC 2.0 `POST` + `GET` SSE.
+- **IoT & Edge Security (`kilatjs/iot`)**: RFC 6455 MQTT over WebSockets (`broker.wsHandler()`) + mTLS (`broker.listenTLS()`, `mtlsAuth()`).
+- **CBOR-RPC (`kilatjs/iot`)**: `CborRpcServer` & `CborRpcClient` over `POST application/cbor`.
+
 ## [0.4.0] - 2026-12-15
 
 ### Added
