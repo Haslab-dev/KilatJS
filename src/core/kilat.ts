@@ -1,4 +1,5 @@
-import { Middleware, RouteContext, ServerGlobalState } from "./types";
+import { Middleware, RouteContext, ServerGlobalState, ViewEngine, RouteInfo } from "./types";
+import { ProblemDetail } from "../helpers";
 
 /**
  * Standard Schema V1 interface (compatible with Zod, Valibot, ArkType, TypeBox, etc.)
@@ -71,9 +72,20 @@ export interface WebSocketHandlers<T = any> {
     drain?: (ws: any) => void | Promise<void>;
 }
 
+export interface ResourceController<TEnv = Record<string, any>> {
+    index?: Handler<any, any, any, TEnv>;
+    create?: Handler<any, any, any, TEnv>;
+    store?: Handler<any, any, any, TEnv>;
+    show?: Handler<any, any, any, TEnv>;
+    edit?: Handler<any, any, any, TEnv>;
+    update?: Handler<any, any, any, TEnv>;
+    destroy?: Handler<any, any, any, TEnv>;
+}
+
 interface CompiledRoute {
     method: string;
     path: string;
+    originalPath: string;
     normalizedPath: string;
     pattern: RegExp;
     paramNames: string[];
@@ -85,6 +97,12 @@ interface CompiledRoute {
     querySchema: StandardSchemaV1 | null;
     paramsSchema: StandardSchemaV1 | null;
     zeroArg: boolean;
+    name?: string;
+    domain?: string;
+    domainRegex?: RegExp;
+    domainParamNames?: string[];
+    constraints?: Map<string, (val: string) => boolean>;
+    constraintLabels?: Record<string, string>;
 }
 
 interface TrieNode {
@@ -94,6 +112,7 @@ interface TrieNode {
     wildcardChild: TrieNode | null;
     catchAllRoute: CompiledRoute | null;
     route: CompiledRoute | null;
+    altRoutes: CompiledRoute[] | null;
 }
 
 function createTrieNode(): TrieNode {
@@ -104,6 +123,7 @@ function createTrieNode(): TrieNode {
         wildcardChild: null,
         catchAllRoute: null,
         route: null,
+        altRoutes: null,
     };
 }
 
@@ -170,6 +190,8 @@ export class KilatContext<
     private _state: ServerGlobalState | undefined;
     private _status: number | undefined;
     private _headers: Headers | undefined;
+    _domainParams: Record<string, string> | undefined;
+    _app: KilatJS<any> | undefined;
 
     constructor(
         request: Request,
@@ -353,8 +375,45 @@ export class KilatContext<
         return new Response(data, { status: s, headers });
     }
 
+    /** Get all route/domain params or a single param by key */
+    param(): TParams;
+    param(key: string): string | undefined;
+    param(key?: string): any {
+        return key === undefined ? this.params : (this.params as Record<string, string>)[key];
+    }
+
+    /** Get all domain params or a single domain param by key */
+    domainParam(): Record<string, string>;
+    domainParam(key: string): string | undefined;
+    domainParam(key?: string): any {
+        if (key === undefined) return this._domainParams ?? EMPTY_PARAMS;
+        return this._domainParams?.[key];
+    }
+
+    /** Render a template using the configured ViewEngine */
+    render(status: number, name: string, data?: Record<string, any>): Promise<Response>;
+    render(name: string, data?: Record<string, any>): Promise<Response>;
+    async render(
+        statusOrName: number | string,
+        nameOrData?: string | Record<string, any>,
+        maybeData?: Record<string, any>
+    ): Promise<Response> {
+        const status = typeof statusOrName === "number" ? statusOrName : (this._status ?? 200);
+        const name = typeof statusOrName === "number" ? (nameOrData as string) : statusOrName;
+        const data = typeof statusOrName === "number" ? (maybeData ?? {}) : ((nameOrData as Record<string, any>) ?? {});
+        const engine = this._app?.getViewEngine();
+        if (!engine) {
+            throw new Error("No view engine configured. Call app.setViewEngine(engine) first.");
+        }
+        const renderData = this._app ? { ...data, __kilatApp: this._app } : data;
+        const html = await engine.render(name, renderData);
+        return this.html(html, status);
+    }
+
     redirect(url: string, status: number = 302): Response {
-        return Response.redirect(url, status);
+        const headers = new Headers(this._headers);
+        headers.set("Location", url);
+        return new Response(null, { status, headers });
     }
 
     cookie(name: string): string | undefined {
@@ -495,15 +554,244 @@ function joinPaths(prefix: string, path: string): string {
 }
 
 function normalizePath(path: string): string {
-    return path.replace(/\[([^\]]+)\]/g, ":$1");
+    return path
+        .replace(/\[([^\]]+)\]/g, ":$1")
+        .replace(/\{([^}]+)\}/g, ":$1");
+}
+
+function expandOptionalPaths(normalizedPath: string): string[] {
+    if (!normalizedPath.includes("?")) return [normalizedPath];
+    const segments = normalizedPath.split("/").filter((s, i) => !(i === 0 && s === ""));
+    const optIndices: number[] = [];
+    for (let i = 0; i < segments.length; i++) {
+        if (segments[i].startsWith(":") && segments[i].endsWith("?")) {
+            optIndices.push(i);
+        }
+    }
+    if (optIndices.length === 0) return [normalizedPath];
+
+    const results: string[] = [];
+    const seen = new Set<string>();
+    const total = 1 << optIndices.length;
+    for (let mask = 0; mask < total; mask++) {
+        const omitSet = new Set<number>();
+        for (let b = 0; b < optIndices.length; b++) {
+            if ((mask & (1 << b)) === 0) {
+                omitSet.add(optIndices[b]);
+            }
+        }
+        const built: string[] = [];
+        for (let i = 0; i < segments.length; i++) {
+            if (omitSet.has(i)) continue;
+            const seg = segments[i];
+            built.push(seg.startsWith(":") && seg.endsWith("?") ? seg.slice(0, -1) : seg);
+        }
+        const p = "/" + built.join("/");
+        if (!seen.has(p)) {
+            seen.add(p);
+            results.push(p);
+        }
+    }
+    return results;
 }
 
 function isDynamicPath(normalizedPath: string): boolean {
     return normalizedPath.includes(":") || normalizedPath.includes("*");
 }
 
+// Fast-path ASCII constraint validators (zero regex allocation)
+function isAsciiDigits(s: string): boolean {
+    const len = s.length;
+    if (len === 0) return false;
+    for (let i = 0; i < len; i++) {
+        const c = s.charCodeAt(i);
+        if (c < 48 || c > 57) return false;
+    }
+    return true;
+}
+
+function isAsciiAlpha(s: string): boolean {
+    const len = s.length;
+    if (len === 0) return false;
+    for (let i = 0; i < len; i++) {
+        const c = s.charCodeAt(i);
+        if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122))) return false;
+    }
+    return true;
+}
+
+function isAsciiAlphaNum(s: string): boolean {
+    const len = s.length;
+    if (len === 0) return false;
+    for (let i = 0; i < len; i++) {
+        const c = s.charCodeAt(i);
+        if (!((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122))) return false;
+    }
+    return true;
+}
+
+function isAsciiUuid(s: string): boolean {
+    if (s.length !== 36) return false;
+    if (s.charCodeAt(8) !== 45 || s.charCodeAt(13) !== 45 || s.charCodeAt(18) !== 45 || s.charCodeAt(23) !== 45) {
+        return false;
+    }
+    for (let i = 0; i < 36; i++) {
+        if (i === 8 || i === 13 || i === 18 || i === 23) continue;
+        const c = s.charCodeAt(i);
+        if (!((c >= 48 && c <= 57) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function checkRouteConstraints(route: CompiledRoute, params: Record<string, string> | undefined): boolean {
+    if (!route.constraints || route.constraints.size === 0) return true;
+    for (const [key, validator] of route.constraints) {
+        const val = params?.[key];
+        if (val !== undefined && !validator(val)) return false;
+    }
+    return true;
+}
+
+function constantTimeEqual(a: string, b: string): boolean {
+    if (a.length !== b.length) return false;
+    let diff = 0;
+    for (let i = 0; i < a.length; i++) {
+        diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+    }
+    return diff === 0;
+}
+
+const textEncoder = new TextEncoder();
+
+async function hmacSha256Hex(secret: string, message: string): Promise<string> {
+    const key = await crypto.subtle.importKey(
+        "raw",
+        textEncoder.encode(secret),
+        { name: "HMAC", hash: "SHA-256" },
+        false,
+        ["sign"]
+    );
+    const sigBuf = await crypto.subtle.sign("HMAC", key, textEncoder.encode(message));
+    const bytes = new Uint8Array(sigBuf);
+    let hex = "";
+    for (let i = 0; i < bytes.length; i++) {
+        hex += bytes[i].toString(16).padStart(2, "0");
+    }
+    return hex;
+}
+
+/**
+ * Signed URL verification middleware (Web Crypto HMAC-SHA256, constant-time compare, RFC 7807 403).
+ */
+export function signed(secret: string): Middleware {
+    return async (ctx: RouteContext, next: () => Promise<Response>) => {
+        const u = new URL(ctx.request.url, "http://localhost");
+        const sig = u.searchParams.get("signature");
+        if (!sig) {
+            return new ProblemDetail({
+                status: 403,
+                title: "Invalid signature",
+                detail: "Missing URL signature",
+                instance: u.pathname,
+            }).getResponse();
+        }
+        const expires = u.searchParams.get("expires");
+        if (expires !== null) {
+            const expNum = Number(expires);
+            if (!Number.isFinite(expNum) || Math.floor(Date.now() / 1000) > expNum) {
+                return new ProblemDetail({
+                    status: 403,
+                    title: "Signature expired",
+                    detail: "Signed URL has expired",
+                    instance: u.pathname,
+                }).getResponse();
+            }
+        }
+        u.searchParams.delete("signature");
+        const canonical = u.pathname + u.search;
+        const expected = await hmacSha256Hex(secret, canonical);
+        if (!constantTimeEqual(sig, expected)) {
+            return new ProblemDetail({
+                status: 403,
+                title: "Invalid signature",
+                detail: "URL signature verification failed",
+                instance: u.pathname,
+            }).getResponse();
+        }
+        return next();
+    };
+}
+
+/**
+ * HTTP Method Override middleware (`POST` + `_method` form field or `X-HTTP-Method-Override` header).
+ */
+export function methodOverride(): Middleware {
+    const ALLOWED = new Set(["PUT", "PATCH", "DELETE", "GET", "HEAD", "OPTIONS"]);
+    return async (ctx: RouteContext, next: () => Promise<Response>) => {
+        if (ctx.request.method !== "POST") {
+            return next();
+        }
+        let override = ctx.request.headers.get("x-http-method-override");
+        let rawBody: ArrayBuffer | null = null;
+        if (!override) {
+            const ct = ctx.request.headers.get("content-type") || "";
+            if (ct.includes("application/x-www-form-urlencoded")) {
+                rawBody = await ctx.request.arrayBuffer();
+                const text = new TextDecoder().decode(rawBody);
+                const params = new URLSearchParams(text);
+                override = params.get("_method");
+            } else if (ct.includes("multipart/form-data")) {
+                rawBody = await ctx.request.arrayBuffer();
+                const cloned = new Request(ctx.request.url, {
+                    method: "POST",
+                    headers: ctx.request.headers,
+                    body: rawBody,
+                });
+                try {
+                    const fd = await cloned.formData();
+                    const m = fd.get("_method");
+                    if (typeof m === "string") override = m;
+                } catch {}
+            }
+        }
+        if (override) {
+            const upper = override.trim().toUpperCase();
+            if (ALLOWED.has(upper)) {
+                const init: RequestInit = {
+                    method: upper,
+                    headers: ctx.request.headers,
+                };
+                if (upper !== "GET" && upper !== "HEAD") {
+                    if (rawBody !== null) {
+                        init.body = rawBody;
+                    } else if (ctx.request.body !== null) {
+                        init.body = await ctx.request.arrayBuffer();
+                    }
+                }
+                ctx.request = new Request(ctx.request.url, init);
+            }
+        } else if (rawBody !== null) {
+            ctx.request = new Request(ctx.request.url, {
+                method: "POST",
+                headers: ctx.request.headers,
+                body: rawBody,
+            });
+        }
+        return next();
+    };
+}
+
 export class KilatJS<TEnv = Record<string, any>> {
-    private routes: CompiledRoute[] = [];
+    private compiledRoutes: CompiledRoute[] = [];
+    private namedRoutes = new Map<string, CompiledRoute>();
+    private lastRegisteredRoutes: CompiledRoute[] = [];
+    private domainRoutes: CompiledRoute[] = [];
+    private hasDomainRoutes = false;
+    private hasConstraints = false;
+    private viewEngine: ViewEngine | null = null;
+    private currentDomain: { pattern: string; regex: RegExp; paramNames: string[] } | null = null;
     private globalMiddlewares: Array<Middleware | KilatMiddleware<any>> = [];
     private errorHandler: ErrorHandler<TEnv> | null = null;
     private notFoundHandler: Handler<Record<string, string>, any, any, TEnv> | null = null;
@@ -697,13 +985,28 @@ export class KilatJS<TEnv = Record<string, any>> {
      * Mount a sub-application under a prefix
      */
     route(prefix: string, subApp: KilatJS<any>): this {
-        for (const r of subApp.routes) {
+        const seenNames = new Set<string>();
+        for (const r of subApp.compiledRoutes) {
             const fullPath = joinPaths(prefix, r.path);
             const combinedMiddlewares = [...subApp.globalMiddlewares, ...r.middlewares];
             const args: Array<Middleware | KilatMiddleware<any> | Handler<any, any, any, any> | RouteOptions> = [...combinedMiddlewares];
             if (r.options) args.push(r.options);
             args.push(r.handler);
             this.register(r.method, fullPath, args as any);
+            for (const reg of this.lastRegisteredRoutes) {
+                if (r.constraints) {
+                    reg.constraints = new Map(r.constraints);
+                    this.hasConstraints = true;
+                }
+                if (r.constraintLabels) reg.constraintLabels = { ...r.constraintLabels };
+                if (r.name) {
+                    reg.name = r.name;
+                    if (!seenNames.has(r.name)) {
+                        seenNames.add(r.name);
+                        this.namedRoutes.set(r.name, reg);
+                    }
+                }
+            }
         }
         for (const [wsPath, wsHandlers] of subApp.wsRoutes) {
             this.ws(joinPaths(prefix, wsPath), wsHandlers);
@@ -792,7 +1095,12 @@ export class KilatJS<TEnv = Record<string, any>> {
             start = slash + 1;
         }
 
-        cur.route = route;
+        if (cur.route === null) {
+            cur.route = route;
+        } else {
+            if (cur.altRoutes === null) cur.altRoutes = [];
+            cur.altRoutes.push(route);
+        }
     }
 
     private matchTrie(
@@ -803,8 +1111,19 @@ export class KilatJS<TEnv = Record<string, any>> {
     ): { route: CompiledRoute; params: Record<string, string> | undefined } | null {
         const len = path.length;
         if (start > len || (start === len && len === 1)) {
-            if (node.route !== null) return { route: node.route, params };
-            if (node.catchAllRoute !== null) return { route: node.catchAllRoute, params };
+            if (node.route !== null && checkRouteConstraints(node.route, params)) {
+                return { route: node.route, params };
+            }
+            if (node.altRoutes !== null) {
+                for (const alt of node.altRoutes) {
+                    if (checkRouteConstraints(alt, params)) {
+                        return { route: alt, params };
+                    }
+                }
+            }
+            if (node.catchAllRoute !== null && checkRouteConstraints(node.catchAllRoute, params)) {
+                return { route: node.catchAllRoute, params };
+            }
             return null;
         }
 
@@ -824,7 +1143,7 @@ export class KilatJS<TEnv = Record<string, any>> {
 
         // 2. Try param child
         if (node.paramChild !== null) {
-            const nextParams = params ?? {};
+            const nextParams = params ? { ...params } : {};
             nextParams[node.paramName!] = seg;
             const res = this.matchTrie(node.paramChild, path, nextStart, nextParams);
             if (res !== null) return res;
@@ -837,7 +1156,7 @@ export class KilatJS<TEnv = Record<string, any>> {
         }
 
         // 4. Try catch-all **
-        if (node.catchAllRoute !== null) {
+        if (node.catchAllRoute !== null && checkRouteConstraints(node.catchAllRoute, params)) {
             return { route: node.catchAllRoute, params };
         }
 
@@ -867,19 +1186,8 @@ export class KilatJS<TEnv = Record<string, any>> {
         const handler = middleAndHandler.pop() as Handler<any, any, any>;
         const middlewares = middleAndHandler as Middleware[];
 
-        const paramNames: string[] = [];
-        const normalizedPath = normalizePath(path);
-
-        const regexStr = normalizedPath
-            .replace(/\*\*/g, ".*")
-            .replace(/\*/g, "[^/]+")
-            .replace(/:([^\/]+)/g, (_, name) => {
-                paramNames.push(name);
-                return "([^/]+)";
-            })
-            .replace(/\//g, "\\/");
-
-        const pattern = new RegExp(`^${regexStr}$`);
+        const baseNormalized = normalizePath(path);
+        const expandedPaths = expandOptionalPaths(baseNormalized);
         const bodySchema = isStandardSchema(options?.body) ? options!.body : null;
         const querySchema = isStandardSchema(options?.query) ? options!.query : null;
         const paramsSchema = isStandardSchema(options?.params) ? options!.params : null;
@@ -892,38 +1200,309 @@ export class KilatJS<TEnv = Record<string, any>> {
             }
         }
 
-        const compiled: CompiledRoute = {
-            method,
-            path,
-            normalizedPath,
-            pattern,
-            paramNames,
-            handler,
-            middlewares,
-            options,
-            shouldParseBody,
-            bodySchema,
-            querySchema,
-            paramsSchema,
-            zeroArg: handler.length === 0 && !shouldParseBody && !bodySchema && !querySchema && !paramsSchema,
-        };
-        this.routes.push(compiled);
-
+        this.lastRegisteredRoutes = [];
         if (method === "ALL") {
             this.hasAll = true;
         }
 
-        if (!isDynamicPath(normalizedPath)) {
-            this.getStaticMap(method).set(normalizedPath, compiled);
-        } else {
-            this.hasDynamic = true;
-            const trie = this.getDynamicTrie(method);
-            if (trie !== null) {
-                this.insertTrie(trie, normalizedPath, compiled);
+        for (const normalizedPath of expandedPaths) {
+            const paramNames: string[] = [];
+            const regexStr = normalizedPath
+                .replace(/\*\*/g, ".*")
+                .replace(/\*/g, "[^/]+")
+                .replace(/:([^\/]+)/g, (_, name) => {
+                    paramNames.push(name);
+                    return "([^/]+)";
+                })
+                .replace(/\//g, "\\/");
+
+            const pattern = new RegExp(`^${regexStr}$`);
+            const compiled: CompiledRoute = {
+                method,
+                path,
+                originalPath: baseNormalized,
+                normalizedPath,
+                pattern,
+                paramNames,
+                handler,
+                middlewares,
+                options,
+                shouldParseBody,
+                bodySchema,
+                querySchema,
+                paramsSchema,
+                zeroArg: handler.length === 0 && !shouldParseBody && !bodySchema && !querySchema && !paramsSchema,
+                ...(this.currentDomain
+                    ? {
+                          domain: this.currentDomain.pattern,
+                          domainRegex: this.currentDomain.regex,
+                          domainParamNames: this.currentDomain.paramNames,
+                      }
+                    : {}),
+            };
+            this.compiledRoutes.push(compiled);
+            this.lastRegisteredRoutes.push(compiled);
+
+            if (this.currentDomain) {
+                this.hasDomainRoutes = true;
+                this.domainRoutes.push(compiled);
+            } else if (!isDynamicPath(normalizedPath)) {
+                this.getStaticMap(method).set(normalizedPath, compiled);
+            } else {
+                this.hasDynamic = true;
+                const trie = this.getDynamicTrie(method);
+                if (trie !== null) {
+                    this.insertTrie(trie, normalizedPath, compiled);
+                }
             }
         }
 
         return this;
+    }
+
+    /**
+     * Assign a name to the most recently registered route(s).
+     */
+    name(routeName: string): this {
+        if (this.lastRegisteredRoutes.length > 0) {
+            for (const r of this.lastRegisteredRoutes) {
+                r.name = routeName;
+            }
+            this.namedRoutes.set(routeName, this.lastRegisteredRoutes[0]);
+        }
+        return this;
+    }
+
+    private addConstraint(param: string | string[], label: string, validator: (val: string) => boolean): this {
+        const list = Array.isArray(param) ? param : [param];
+        this.hasConstraints = true;
+        for (const r of this.lastRegisteredRoutes) {
+            if (!r.constraints) r.constraints = new Map();
+            if (!r.constraintLabels) r.constraintLabels = {};
+            for (const p of list) {
+                r.constraints.set(p, validator);
+                r.constraintLabels[p] = label;
+            }
+        }
+        return this;
+    }
+
+    whereNumber(param: string | string[]): this {
+        return this.addConstraint(param, "number", isAsciiDigits);
+    }
+
+    whereAlpha(param: string | string[]): this {
+        return this.addConstraint(param, "alpha", isAsciiAlpha);
+    }
+
+    whereAlphaNumeric(param: string | string[]): this {
+        return this.addConstraint(param, "alphanumeric", isAsciiAlphaNum);
+    }
+
+    whereUuid(param: string | string[]): this {
+        return this.addConstraint(param, "uuid", isAsciiUuid);
+    }
+
+    whereIn(param: string, values: string[]): this {
+        const set = new Set(values);
+        return this.addConstraint(param, `in:${values.join(",")}`, (v) => set.has(v));
+    }
+
+    where(param: string | Record<string, RegExp | string>, pattern?: RegExp | string): this {
+        if (typeof param === "string") {
+            if (pattern === undefined) return this;
+            const re = typeof pattern === "string" ? new RegExp(`^(?:${pattern})$`) : new RegExp(`^(?:${pattern.source})$`, pattern.flags.replace("g", ""));
+            return this.addConstraint(param, re.source, (v) => re.test(v));
+        }
+        for (const [k, p] of Object.entries(param)) {
+            const re = typeof p === "string" ? new RegExp(`^(?:${p})$`) : new RegExp(`^(?:${p.source})$`, p.flags.replace("g", ""));
+            this.addConstraint(k, re.source, (v) => re.test(v));
+        }
+        return this;
+    }
+
+    /**
+     * Generate a URL for a named route.
+     */
+    url(
+        name: string,
+        params: Record<string, string | number> = {},
+        query?: Record<string, string | number>
+    ): string {
+        const route = this.namedRoutes.get(name);
+        if (!route) {
+            throw new Error(`Route "${name}" not found`);
+        }
+        const consumed = new Set<string>();
+        const segments = route.originalPath.split("/").filter((s, i) => !(i === 0 && s === ""));
+        const built: string[] = [];
+
+        for (const seg of segments) {
+            if (seg.startsWith(":")) {
+                const isOpt = seg.endsWith("?");
+                const key = isOpt ? seg.slice(1, -1) : seg.slice(1);
+                const val = params[key];
+                if (val === undefined || val === null) {
+                    if (isOpt) continue;
+                    throw new Error(`Missing required parameter "${key}" for route "${name}"`);
+                }
+                consumed.add(key);
+                built.push(encodeURIComponent(String(val)));
+            } else {
+                built.push(seg);
+            }
+        }
+
+        let result = "/" + built.join("/");
+        const qs = new URLSearchParams();
+        for (const [k, v] of Object.entries(params)) {
+            if (!consumed.has(k) && v !== undefined && v !== null) {
+                qs.set(k, String(v));
+            }
+        }
+        if (query) {
+            for (const [k, v] of Object.entries(query)) {
+                if (v !== undefined && v !== null) {
+                    qs.set(k, String(v));
+                }
+            }
+        }
+        const qsStr = qs.toString();
+        if (qsStr) result += `?${qsStr}`;
+        return result;
+    }
+
+    /**
+     * Generate a Web Crypto HMAC-SHA256 signed URL for a named route.
+     */
+    async signedUrl(
+        name: string,
+        params: Record<string, string | number> = {},
+        options: { expiresIn?: number; secret: string; query?: Record<string, string | number> }
+    ): Promise<string> {
+        const basePath = this.url(name, params, options.query);
+        const u = new URL(basePath, "http://localhost");
+        if (options.expiresIn !== undefined) {
+            const expires = Math.floor(Date.now() / 1000) + options.expiresIn;
+            u.searchParams.set("expires", String(expires));
+        }
+        const canonical = u.pathname + u.search;
+        const signature = await hmacSha256Hex(options.secret, canonical);
+        u.searchParams.set("signature", signature);
+        return u.pathname + u.search;
+    }
+
+    /**
+     * Register a 7-route Laravel-style resource controller.
+     */
+    resource(
+        prefix: string,
+        controller: ResourceController<TEnv>,
+        options?: { only?: string[]; except?: string[]; name?: string }
+    ): this {
+        const resName = options?.name ?? (prefix.replace(/^\/+|\/+$/g, "").replace(/\//g, ".") || "resource");
+        const allow = (action: string) => {
+            if (options?.only && !options.only.includes(action)) return false;
+            if (options?.except && options.except.includes(action)) return false;
+            return true;
+        };
+
+        if (controller.index && allow("index")) {
+            this.get(prefix, controller.index).name(`${resName}.index`);
+        }
+        if (controller.create && allow("create")) {
+            this.get(joinPaths(prefix, "/create"), controller.create).name(`${resName}.create`);
+        }
+        if (controller.store && allow("store")) {
+            this.post(prefix, controller.store).name(`${resName}.store`);
+        }
+        if (controller.show && allow("show")) {
+            this.get(joinPaths(prefix, "/:id"), controller.show).name(`${resName}.show`);
+        }
+        if (controller.edit && allow("edit")) {
+            this.get(joinPaths(prefix, "/:id/edit"), controller.edit).name(`${resName}.edit`);
+        }
+        if (controller.update && allow("update")) {
+            this.put(joinPaths(prefix, "/:id"), controller.update).name(`${resName}.update`);
+        }
+        if (controller.destroy && allow("destroy")) {
+            this.delete(joinPaths(prefix, "/:id"), controller.destroy).name(`${resName}.destroy`);
+        }
+        return this;
+    }
+
+    /**
+     * Register a 5-route Laravel-style API resource controller (no create/edit).
+     */
+    apiResource(
+        prefix: string,
+        controller: ResourceController<TEnv>,
+        options?: { only?: string[]; except?: string[]; name?: string }
+    ): this {
+        const except = [...(options?.except ?? []), "create", "edit"];
+        return this.resource(prefix, controller, { ...options, except });
+    }
+
+    /**
+     * Scope routes to a Host header pattern (e.g. "{tenant}.example.com").
+     */
+    domain(hostPattern: string, fn: (sub: KilatJS<TEnv>) => void): this {
+        const paramNames: string[] = [];
+        const normalizedHost = hostPattern.replace(/\{([^}]+)\}/g, ":$1");
+        const regexStr = normalizedHost
+            .replace(/\./g, "\\.")
+            .replace(/:([a-zA-Z0-9_]+)/g, (_, name) => {
+                paramNames.push(name);
+                return "([^.:]+)";
+            });
+        const regex = new RegExp(`^${regexStr}$`, "i");
+        const prev = this.currentDomain;
+        this.currentDomain = { pattern: hostPattern, regex, paramNames };
+        try {
+            fn(this);
+        } finally {
+            this.currentDomain = prev;
+        }
+        return this;
+    }
+
+    /**
+     * Register a redirect route.
+     */
+    redirect(from: string, to: string, status: number = 302): this {
+        return this.get(from, (ctx) => ctx.redirect(to, status));
+    }
+
+    /**
+     * Register a route that directly renders a template.
+     */
+    view(path: string, template: string, data: Record<string, any> = {}): this {
+        return this.get(path, (ctx) => ctx.render(200, template, data));
+    }
+
+    /**
+     * Configure the ViewEngine used by ctx.render() and app.view().
+     */
+    setViewEngine(engine: ViewEngine): this {
+        this.viewEngine = engine;
+        return this;
+    }
+
+    getViewEngine(): ViewEngine | null {
+        return this.viewEngine;
+    }
+
+    /**
+     * Inspect all registered routes.
+     */
+    routes(): RouteInfo[] {
+        return this.compiledRoutes.map((r) => ({
+            method: r.method,
+            path: r.normalizedPath,
+            ...(r.name ? { name: r.name } : {}),
+            ...(r.domain ? { domain: r.domain } : {}),
+            ...(r.constraintLabels ? { constraints: { ...r.constraintLabels } } : {}),
+        }));
     }
 
     get<Path extends string>(path: Path, handler: Handler<ExtractParams<Path>, any, any, TEnv>): this;
@@ -967,7 +1546,7 @@ export class KilatJS<TEnv = Record<string, any>> {
      * Get registered routes with documentation
      */
     getRoutes() {
-        return this.routes;
+        return this.compiledRoutes;
     }
 
     /**
@@ -982,7 +1561,7 @@ export class KilatJS<TEnv = Record<string, any>> {
                 return next();
             }
             const paths: Record<string, any> = {};
-            for (const route of this.routes) {
+            for (const route of this.compiledRoutes) {
                 if (route.path.startsWith("/docs") || route.path.startsWith("/openapi")) continue;
                 const path = route.path.replace(/:([^/]+)/g, "{$1}");
                 if (!paths[path]) paths[path] = {};
@@ -1044,6 +1623,53 @@ export class KilatJS<TEnv = Record<string, any>> {
     }
 
     private matchRoute(method: string, path: string, ctx: KilatContext): CompiledRoute | null {
+        // 0. Domain-scoped routes (Host header matching)
+        if (this.hasDomainRoutes) {
+            let rawHost = ctx.request.headers.get("host") || "";
+            if (!rawHost) {
+                const protoIdx = ctx.request.url.indexOf("://");
+                if (protoIdx !== -1) {
+                    const hostStart = protoIdx + 3;
+                    const slashIdx = ctx.request.url.indexOf("/", hostStart);
+                    rawHost = slashIdx === -1 ? ctx.request.url.slice(hostStart) : ctx.request.url.slice(hostStart, slashIdx);
+                }
+            }
+            const colonIdx = rawHost.indexOf(":");
+            const bareHost = colonIdx === -1 ? rawHost : rawHost.slice(0, colonIdx);
+            for (const r of this.domainRoutes) {
+                if (r.method !== method && r.method !== "ALL") continue;
+                const hostToMatch = r.domain!.includes(":") ? rawHost : bareHost;
+                const dm = r.domainRegex!.exec(hostToMatch);
+                if (!dm) continue;
+
+                let pathParams: Record<string, string> | undefined;
+                if (r.paramNames.length > 0 || r.normalizedPath.includes("*")) {
+                    const pm = r.pattern.exec(path);
+                    if (!pm) continue;
+                    if (r.paramNames.length > 0) {
+                        pathParams = {};
+                        for (let i = 0; i < r.paramNames.length; i++) {
+                            pathParams[r.paramNames[i]] = pm[i + 1];
+                        }
+                    }
+                } else if (r.normalizedPath !== path) {
+                    continue;
+                }
+
+                if (!checkRouteConstraints(r, pathParams)) continue;
+
+                const domainParams: Record<string, string> = {};
+                if (r.domainParamNames) {
+                    for (let i = 0; i < r.domainParamNames.length; i++) {
+                        domainParams[r.domainParamNames[i]] = dm[i + 1];
+                    }
+                }
+                ctx._domainParams = domainParams;
+                ctx.params = pathParams ? { ...domainParams, ...pathParams } : { ...domainParams };
+                return r;
+            }
+        }
+
         // 1. O(1) static route lookup
         let route: CompiledRoute | undefined;
         switch (method) {
@@ -1218,6 +1844,7 @@ export class KilatJS<TEnv = Record<string, any>> {
 
         const env = isBunServer ? {} : (envOrServer ?? {});
         const ctx = new KilatContext(req, EMPTY_PARAMS, undefined, env, executionCtx);
+        ctx._app = this;
         const method = req.method;
 
         if (this.globalMiddlewares.length === 0) {
@@ -1232,7 +1859,7 @@ export class KilatJS<TEnv = Record<string, any>> {
         }
 
         return this.executeMiddlewares(this.globalMiddlewares, ctx, async () => {
-            const route = this.matchRoute(method, path, ctx);
+            const route = this.matchRoute(ctx.request.method, path, ctx);
             if (route === null) {
                 return this.handleNotFound(ctx);
             }
@@ -1278,6 +1905,7 @@ export class KilatJS<TEnv = Record<string, any>> {
         if (combinedMiddlewares !== null) {
             return (req: any) => {
                 const ctx = new KilatContext(req, hasParams ? (req.params ?? EMPTY_PARAMS) : EMPTY_PARAMS);
+                ctx._app = this;
                 return this.executeMiddlewares(combinedMiddlewares, ctx, () =>
                     Promise.resolve(this.runHandler(route, ctx))
                 );
@@ -1308,6 +1936,7 @@ export class KilatJS<TEnv = Record<string, any>> {
                 return req.json().then(
                     (body: unknown) => {
                         const ctx = new KilatContext(req, params, body);
+                        ctx._app = this;
                         try {
                             const result = handler(ctx);
                             if (result instanceof Response) return ctx._finalize(result);
@@ -1327,6 +1956,7 @@ export class KilatJS<TEnv = Record<string, any>> {
         // General fast path
         return (req: any) => {
             const ctx = new KilatContext(req, hasParams ? (req.params ?? EMPTY_PARAMS) : EMPTY_PARAMS);
+            ctx._app = this;
             return this.runHandler(route, ctx);
         };
     }
@@ -1335,13 +1965,13 @@ export class KilatJS<TEnv = Record<string, any>> {
      * Build native Bun.serve routes table (supports both middleware-free and middleware-enabled routes)
      */
     private buildNativeRoutes(): Record<string, Record<string, (req: any) => Response | Promise<Response>>> | undefined {
-        if (this.hasAll || this.routes.length === 0) {
+        if (this.hasAll || this.hasConstraints || this.hasDomainRoutes || this.compiledRoutes.length === 0) {
             return undefined;
         }
 
         const nativeRoutes: Record<string, Record<string, (req: any) => Response | Promise<Response>>> = {};
 
-        for (const route of this.routes) {
+        for (const route of this.compiledRoutes) {
             // Skip wildcard/catch-all routes as Bun.serve routes use :param syntax
             if (route.normalizedPath.includes("*")) {
                 return undefined;

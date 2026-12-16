@@ -22,9 +22,9 @@ KilatJS is a server-first web framework inspired by the simplicity of PHP and th
 
 ---
 
-## 🚀 v0.6.0 Full-Stack, Edge, Resilience, AI & IoT Suite
+## 🚀 v0.7.0 Full-Stack, Edge, Resilience, AI & IoT Suite
 
-KilatJS v0.6.0 expands beyond SSR & core APIs with zero-dependency subpaths:
+KilatJS v0.7.0 expands beyond SSR & core APIs with zero-dependency subpaths:
 
 - **`kilatjs/edge`**: Web-standard edge adapter + observability/resilience middlewares (`ProblemDetail`, `metrics()`, `healthcheck()`, `traceContext()`, `structuredLogger()`, `idempotency()`, `concurrencyLimiter()`, `CircuitBreaker`, `compress()` with Zstd/Gzip/Deflate).
 - **`kilatjs/jsx`**: Zero-overhead automatic JSX runtime (`jsx`, `jsxs`, `Fragment`).
@@ -65,6 +65,12 @@ app.listen(3000);
 - **`kilatjs/auth`**: `OAuth2Client` with `generatePKCE()` (GitHub/Google/Discord presets), `JWKSVerifier` with JWKS caching, `requireRole()` / `requirePermission()` RBAC middlewares, and `RefreshTokenManager` with rotation & reuse detection.
 - **`kilatjs/storage`**: Unified `ObjectStorage` interface with `LocalStorage` (atomic writes, path-traversal guard, HMAC presigned URLs) and zero-dependency AWS SigV4 `S3Storage` (R2/MinIO/S3).
 - **`kilatjs/rooms`**: Stateful WebSocket `RoomHub` with room join/leave/broadcast, presence tracking, and pub/sub hooks.
+
+### v0.7.0 Laravel-Style Routing & KilatView
+
+- **Named, Signed & Constrained Routes (`kilatjs/core`)**: Chain `.name("users.show")`, generate URLs via `app.url()`, create/verify HMAC-SHA256 signed URLs with `app.signedUrl()` + `signed(secret)`, enforce constraints (`.whereNumber()`, `.whereAlpha()`, `.whereUuid()`, `.whereIn()`, `.where()`), and use optional params (`/users/:id?`, `/archive/{year?}/{month?}`).
+- **Resources, Subdomains & Model Binding**: Register 7-route CRUD (`app.resource()`) or 5-route API (`app.apiResource()`), isolate subdomain tenants (`app.domain("{tenant}.example.com", ...)` + `c.domainParam()`), override HTML form methods (`methodOverride()`), and auto-bind DB rows with RFC 7807 404s (`bindModel(db, "users", "user")` from `kilatjs/db`).
+- **`kilatjs/view` (`KilatView`)**: Zero-dependency Blade-style SSR templating with auto-XSS `{{ }}`, raw `{!! !!}`, `@if/@elseif/@else/@endif`, `@for/@empty/@endfor`, `@extends`/`@section`/`@yield`, `@include`, `route()`, `signed_route()`, `csrf_field()`, `method_field()`, and `app.setViewEngine(view)` + `c.render()`.
 
 ---
 

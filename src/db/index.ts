@@ -6,6 +6,8 @@ import { Database } from "bun:sqlite";
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Store } from "../store";
+import type { Middleware, RouteContext } from "../core/types";
+import { ProblemDetail } from "../helpers";
 
 export type Dialect = "sqlite" | "postgres" | "mysql";
 
@@ -780,4 +782,38 @@ export class SqliteStore implements Store {
             this.db.close();
         }
     }
+}
+
+/**
+ * Laravel-style Route Model Binding middleware.
+ * Queries `table` by `paramName` (matching `column`, default `"id"`), attaches the row to
+ * `ctx.state[paramName]` (accessible via `c.get(paramName)` / `c.var[paramName]`), or returns
+ * an RFC 7807 404 ProblemDetail response when not found.
+ */
+export function bindModel(
+    db: KilatDB,
+    table: string,
+    paramName: string,
+    column: string = "id"
+): Middleware {
+    return async (ctx: RouteContext, next: () => Promise<Response>) => {
+        const val = ctx.params?.[paramName];
+        if (val === undefined) {
+            return new ProblemDetail({
+                status: 404,
+                title: "Not Found",
+                detail: `Missing route parameter "${paramName}" for ${table}`,
+            }).getResponse();
+        }
+        const row = db.select().from(table).where({ [column]: val }).get();
+        if (!row) {
+            return new ProblemDetail({
+                status: 404,
+                title: "Not Found",
+                detail: `${table} with ${column}=${val} not found`,
+            }).getResponse();
+        }
+        ctx.state[paramName] = row;
+        return next();
+    };
 }

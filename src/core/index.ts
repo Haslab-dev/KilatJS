@@ -1,4 +1,4 @@
-export { default as KilatJS, default } from "./kilat";
+export { default as KilatJS, default, KilatContext, signed, methodOverride, type ResourceController } from "./kilat";
 export * from "../middleware/cors";
 export * from "../middleware/jwt";
 export * from "../middleware/swagger";

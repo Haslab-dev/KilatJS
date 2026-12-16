@@ -13,7 +13,7 @@
       <a href="#top" class="brand">
         <span class="brand-mark"></span>
         <span>KilatJS</span>
-        <span class="brand-ver">v0.6.0</span>
+        <span class="brand-ver">v0.7.0</span>
       </a>
       <nav class="nav-links">
         <a href="#install">Install</a>
@@ -190,6 +190,7 @@ curl &quot;http://127.0.0.1:3000/users/42?name=kilat&quot;</pre>
             <a href="#doc-iot">IoT Suite (MQTT/CoAP/CBOR)</a>
             <a href="#doc-ai-jobs">Jobs, MCP, Store &amp; RPC</a>
             <a href="#doc-fullstack">KilatDB, Auth, Storage &amp; Rooms</a>
+            <a href="#doc-view">Laravel Routing &amp; KilatView</a>
             <a href="#doc-parity">Kilat Space Parity</a>
             <a href="#doc-architecture">Clean Architecture</a>
           </aside>
@@ -364,6 +365,42 @@ app.get(&quot;/admin&quot;, jwks.middleware(), requireRole(&quot;admin&quot;), r
 </div>
             </div>
 
+            <div class="doc-block" id="doc-view">
+              <h3>Laravel-Style Routing &amp; KilatView (v0.7.0)</h3>
+              <p class="lead" style="font-size:0.94rem;">Named routes (<code>.name()</code>, <code>app.url()</code>), HMAC signed URLs (<code>app.signedUrl()</code> + <code>signed()</code>), parameter constraints (<code>.whereNumber()</code>, <code>.whereUuid()</code>), optional params (<code>:id?</code>), <code>app.resource()</code>, <code>app.domain()</code>, <code>methodOverride()</code>, <code>bindModel()</code>, and Blade-style <code>KilatView</code> (<code>kilatjs/view</code>, <code>c.render()</code>).</p>
+              <div class="code-wrap">
+  <div class="code-head">
+    <span>src/v07-routing-view.ts</span>
+    <button class="copy-btn" data-copy="doc-v07-code">COPY</button>
+  </div>
+  <pre id="doc-v07-code" data-lang="ts">import { KilatJS, signed, methodOverride } from &quot;kilatjs/core&quot;;
+import { KilatDB, bindModel } from &quot;kilatjs/db&quot;;
+import { KilatView } from &quot;kilatjs/view&quot;;
+
+const db = new KilatDB(&quot;./app.db&quot;);
+const view = new KilatView(&quot;./views&quot;);
+const app = new KilatJS().setViewEngine(view);
+app.use(methodOverride());
+
+// Named routes, constraints, optional params &amp; signed URLs
+app.get(&quot;/orders/:id?&quot;, (c) =&gt; c.render(&quot;orders/show&quot;, { id: c.param(&quot;id&quot;) ?? &quot;all&quot; }))
+    .whereNumber(&quot;id&quot;)
+    .name(&quot;orders.show&quot;);
+
+app.get(&quot;/invoices/:id&quot;, signed(&quot;secret&quot;), (c) =&gt; c.json({ id: c.param(&quot;id&quot;) })).name(&quot;invoices.show&quot;);
+const link = await app.signedUrl(&quot;invoices.show&quot;, { id: 42 }, { expiresIn: 300, secret: &quot;secret&quot; });
+
+// Resource controllers, subdomain routing &amp; DB model binding (RFC 7807 404)
+app.resource(&quot;/posts&quot;, postsController);
+app.domain(&quot;{tenant}.example.com&quot;, (sub) =&gt; {
+    sub.get(&quot;/users/:user&quot;, bindModel(db, &quot;users&quot;, &quot;user&quot;), (c) =&gt; c.json({
+        tenant: c.domainParam(&quot;tenant&quot;),
+        user: c.get(&quot;user&quot;),
+    }));
+});</pre>
+</div>
+            </div>
+
             <div class="doc-block" id="doc-parity">
               <h3>Kilat Space Parity Matrix</h3>
               <p class="lead" style="font-size:0.94rem;">Consistent architecture, primitives, and ergonomics across the Kilat Web API Family.</p>
@@ -533,7 +570,7 @@ broker.handle(&quot;telemetry/+/state&quot;, ({ topic, payload }) =&gt; {
 app.ws(&quot;/mqtt&quot;, broker.wsHandler());
 app.get(&quot;/events&quot;, broker.sseBridge(&quot;telemetry/#&quot;));
 registerOTARoutes(app, &quot;/ota&quot;, {
-    manifest: { version: &quot;0.6.0&quot; },
+    manifest: { version: &quot;0.7.0&quot; },
     firmwareDir: &quot;./firmware&quot;,
 });
 
@@ -550,14 +587,14 @@ import { McpServer } from &quot;kilatjs/mcp&quot;;
 
 const app = new KilatJS();
 
-const mcp = new McpServer(&quot;kilat-ai&quot;, &quot;0.6.0&quot;)
+const mcp = new McpServer(&quot;kilat-ai&quot;, &quot;0.7.0&quot;)
     .tool(
         &quot;device.status&quot;,
         &quot;Fetch live device telemetry summary&quot;,
         { type: &quot;object&quot;, properties: { id: { type: &quot;string&quot; } }, required: [&quot;id&quot;] },
         async ({ id }: { id: string }) =&gt; ({ id, status: &quot;online&quot;, rssi: -54 })
     )
-    .resource(&quot;kilat://docs/overview&quot;, &quot;Overview&quot;, &quot;text/plain&quot;, () =&gt; &quot;KilatJS v0.6.0&quot;)
+    .resource(&quot;kilat://docs/overview&quot;, &quot;Overview&quot;, &quot;text/plain&quot;, () =&gt; &quot;KilatJS v0.7.0&quot;)
     .prompt(&quot;diagnose&quot;, &quot;Diagnose device&quot;, [{ name: &quot;id&quot;, required: true }], ({ id }) =&gt; [
         { role: &quot;user&quot;, content: { type: &quot;text&quot;, text: `Inspect telemetry for ${id}` } },
     ]);

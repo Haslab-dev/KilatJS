@@ -1,5 +1,15 @@
 # Changelog — KilatJS
 
+## [0.7.0] - 2026-12-16
+
+### Added
+- **Laravel-Style Web Routing (`kilatjs/core`, `bindModel` in `kilatjs/db`)**:
+  - Fluent `.name()`, `.whereNumber()`, `.whereAlpha()`, `.whereAlphaNumeric()`, `.whereUuid()`, `.whereIn()`, `.where()`, `app.url()`, `app.signedUrl()`, `signed()` middleware (`403` RFC 7807).
+  - Boot-time optional params (`:id?` / `{id?}`), `app.resource()` (7 routes) / `app.apiResource()` (5 routes), `app.domain()`, `methodOverride()`, `app.redirect()`, `app.view()`, `app.routes()`, and `bindModel()`.
+- **`KilatView` Templating Engine (`kilatjs/view`)**:
+  - Pluggable `ViewEngine` + `app.setViewEngine()` + `c.render(status, name, data)`.
+  - Zero-dep Lexer/AST/Renderer supporting `{{ expr }}` (auto-XSS + `??`), `{!! expr !!}`, `@if/@elseif/@else/@endif`, `@for/@empty/@endfor` (`loop.index`/`first`/`last`), `@extends/@section/@endsection/@yield/@include`, `{{-- --}}`, `route()`, `signed_route()`, `csrf_field()`, `method_field()`, circular `@extends` detection, path traversal guard, and dev reload.
+
 ## [0.6.0] - 2026-12-16
 
 ### Added

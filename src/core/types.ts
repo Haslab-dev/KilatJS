@@ -128,3 +128,21 @@ export interface KilatConfig {
 
 // Helper type for loader data
 export type LoaderData<T extends (...args: any) => any> = Awaited<ReturnType<T>>;
+
+/**
+ * Pluggable View Engine interface for KilatJS
+ */
+export interface ViewEngine {
+    render(name: string, data?: Record<string, any>): string | Promise<string>;
+}
+
+/**
+ * Route inspection metadata returned by app.routes()
+ */
+export interface RouteInfo {
+    method: string;
+    path: string;
+    name?: string;
+    domain?: string;
+    constraints?: Record<string, string>;
+}
