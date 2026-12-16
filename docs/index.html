@@ -190,7 +190,7 @@ curl &quot;http://127.0.0.1:3000/users/42?name=kilat&quot;</pre>
             <a href="#doc-iot">IoT Suite (MQTT/CoAP/CBOR)</a>
             <a href="#doc-ai-jobs">Jobs, MCP, Store &amp; RPC</a>
             <a href="#doc-fullstack">KilatDB, Auth, Storage &amp; Rooms</a>
-            <a href="#doc-view">Laravel Routing &amp; KilatView</a>
+            <a href="#doc-view">Web Routing &amp; KilatView</a>
             <a href="#doc-parity">Kilat Space Parity</a>
             <a href="#doc-architecture">Clean Architecture</a>
           </aside>
@@ -366,7 +366,7 @@ app.get(&quot;/admin&quot;, jwks.middleware(), requireRole(&quot;admin&quot;), r
             </div>
 
             <div class="doc-block" id="doc-view">
-              <h3>Laravel-Style Routing &amp; KilatView (v0.7.0)</h3>
+              <h3>Web &amp; Resource Routing &amp; KilatView (v0.7.0)</h3>
               <p class="lead" style="font-size:0.94rem;">Named routes (<code>.name()</code>, <code>app.url()</code>), HMAC signed URLs (<code>app.signedUrl()</code> + <code>signed()</code>), parameter constraints (<code>.whereNumber()</code>, <code>.whereUuid()</code>), optional params (<code>:id?</code>), <code>app.resource()</code>, <code>app.domain()</code>, <code>methodOverride()</code>, <code>bindModel()</code>, and Blade-style <code>KilatView</code> (<code>kilatjs/view</code>, <code>c.render()</code>).</p>
               <div class="code-wrap">
   <div class="code-head">

@@ -785,7 +785,7 @@ export class SqliteStore implements Store {
 }
 
 /**
- * Laravel-style Route Model Binding middleware.
+ * Route Model Binding middleware.
  * Queries `table` by `paramName` (matching `column`, default `"id"`), attaches the row to
  * `ctx.state[paramName]` (accessible via `c.get(paramName)` / `c.var[paramName]`), or returns
  * an RFC 7807 404 ProblemDetail response when not found.

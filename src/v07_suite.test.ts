@@ -6,7 +6,7 @@ import KilatJS, { signed, methodOverride } from "./core";
 import { KilatDB, bindModel } from "./db";
 import { KilatView } from "./view";
 
-describe("KilatJS v0.7.0 Laravel-Style Routing & KilatView Suite", () => {
+describe("KilatJS v0.7.0 Web Routing & KilatView Suite", () => {
     describe("1. Named Routes, URL Generation, Constraints & Optional Params", () => {
         it("preserves app.get(...).post(...) chaining and generates named URLs", async () => {
             const app = new KilatJS();

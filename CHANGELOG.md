@@ -3,7 +3,7 @@
 ## [0.7.0] - 2026-12-16
 
 ### Added
-- **Laravel-Style Web Routing (`kilatjs/core`, `bindModel` in `kilatjs/db`)**:
+- **Web & Resource Routing (`kilatjs/core`, `bindModel` in `kilatjs/db`)**:
   - Fluent `.name()`, `.whereNumber()`, `.whereAlpha()`, `.whereAlphaNumeric()`, `.whereUuid()`, `.whereIn()`, `.where()`, `app.url()`, `app.signedUrl()`, `signed()` middleware (`403` RFC 7807).
   - Boot-time optional params (`:id?` / `{id?}`), `app.resource()` (7 routes) / `app.apiResource()` (5 routes), `app.domain()`, `methodOverride()`, `app.redirect()`, `app.view()`, `app.routes()`, and `bindModel()`.
 - **`KilatView` Templating Engine (`kilatjs/view`)**:

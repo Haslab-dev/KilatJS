@@ -1393,7 +1393,7 @@ export class KilatJS<TEnv = Record<string, any>> {
     }
 
     /**
-     * Register a 7-route Laravel-style resource controller.
+     * Register a 7-route resource controller.
      */
     resource(
         prefix: string,
@@ -1432,7 +1432,7 @@ export class KilatJS<TEnv = Record<string, any>> {
     }
 
     /**
-     * Register a 5-route Laravel-style API resource controller (no create/edit).
+     * Register a 5-route API resource controller (no create/edit).
      */
     apiResource(
         prefix: string,

@@ -66,7 +66,7 @@ app.listen(3000);
 - **`kilatjs/storage`**: Unified `ObjectStorage` interface with `LocalStorage` (atomic writes, path-traversal guard, HMAC presigned URLs) and zero-dependency AWS SigV4 `S3Storage` (R2/MinIO/S3).
 - **`kilatjs/rooms`**: Stateful WebSocket `RoomHub` with room join/leave/broadcast, presence tracking, and pub/sub hooks.
 
-### v0.7.0 Laravel-Style Routing & KilatView
+### v0.7.0 Web Routing & KilatView
 
 - **Named, Signed & Constrained Routes (`kilatjs/core`)**: Chain `.name("users.show")`, generate URLs via `app.url()`, create/verify HMAC-SHA256 signed URLs with `app.signedUrl()` + `signed(secret)`, enforce constraints (`.whereNumber()`, `.whereAlpha()`, `.whereUuid()`, `.whereIn()`, `.where()`), and use optional params (`/users/:id?`, `/archive/{year?}/{month?}`).
 - **Resources, Subdomains & Model Binding**: Register 7-route CRUD (`app.resource()`) or 5-route API (`app.apiResource()`), isolate subdomain tenants (`app.domain("{tenant}.example.com", ...)` + `c.domainParam()`), override HTML form methods (`methodOverride()`), and auto-bind DB rows with RFC 7807 404s (`bindModel(db, "users", "user")` from `kilatjs/db`).
