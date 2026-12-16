@@ -1,5 +1,14 @@
 # Changelog — KilatJS
 
+## [0.6.0] - 2026-12-16
+
+### Added
+- **`KilatDB` (`kilatjs/db`)**: Native `bun:sqlite` `KilatDB` + multi-dialect `QueryBuilder` (`sqlite`, `postgres`, `mysql`, cursor pagination, soft delete), `tx()` auto-rollback + `savepoint()`, shared `Migrator` (`_kilat_migrations`), persistent `SqliteStore`, and slow-query hook.
+- **Auth & Identity (`kilatjs/auth`)**: `OAuth2Client` + `generatePKCE()`, `JWKSVerifier` (`RS256`/`ES256` via `crypto.subtle` + `Store` cache), RBAC (`requireRole`, `requirePermission`), and `RefreshTokenManager` with reuse detection.
+- **Unified Object Storage (`kilatjs/storage`)**: `ObjectStorage` (`LocalStorage` + `S3Storage` with Web Crypto AWS SigV4 signing & presigned URLs).
+- **WebSocket Rooms (`kilatjs/rooms`)**: `RoomHub` (`join`, `leave`, `broadcast`, `presence`, `subscribe`).
+- **Security Hardening**: Adversarial malformed-packet stress tests across CBOR, CoAP, MQTT, and WebSocket parsers.
+
 ## [0.5.0] - 2026-12-16
 
 ### Added

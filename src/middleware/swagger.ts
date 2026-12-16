@@ -1,4 +1,4 @@
-import { KilatJS } from "../core/kilat";
+import type { KilatJS } from "../core/kilat";
 import { Middleware } from "../core/types";
 
 export interface SwaggerOptions {
@@ -28,8 +28,8 @@ export const swagger = (app: KilatJS, options: SwaggerOptions = {}): Middleware 
         const qIdx = rawUrl.indexOf("?", pathStart);
         const pathname = qIdx === -1 ? rawUrl.slice(pathStart) : rawUrl.slice(pathStart, qIdx);
 
-        // Handle Swagger JSON request
-        if (pathname === jsonPath) {
+        // Handle Swagger JSON request (also exposed at /openapi.json for Go/Rust parity)
+        if (pathname === jsonPath || pathname === "/openapi.json") {
             const routes = app.getRoutes();
             if (cachedJson === null || cachedRouteCount !== routes.length) {
                 const paths: any = {};
@@ -114,7 +114,7 @@ export const swagger = (app: KilatJS, options: SwaggerOptions = {}): Middleware 
     <script>
     window.onload = function() {
         const ui = SwaggerUIBundle({
-            url: "${swaggerPath}/json",
+            url: "/openapi.json",
             dom_id: '#swagger-ui',
             deepLinking: true,
             presets: [

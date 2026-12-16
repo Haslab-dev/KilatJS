@@ -22,9 +22,9 @@ KilatJS is a server-first web framework inspired by the simplicity of PHP and th
 
 ---
 
-## 🚀 v0.5.0 Edge, Resilience, AI & IoT Suite
+## 🚀 v0.6.0 Full-Stack, Edge, Resilience, AI & IoT Suite
 
-KilatJS v0.5.0 expands beyond SSR & core APIs with zero-dependency subpaths:
+KilatJS v0.6.0 expands beyond SSR & core APIs with zero-dependency subpaths:
 
 - **`kilatjs/edge`**: Web-standard edge adapter + observability/resilience middlewares (`ProblemDetail`, `metrics()`, `healthcheck()`, `traceContext()`, `structuredLogger()`, `idempotency()`, `concurrencyLimiter()`, `CircuitBreaker`, `compress()` with Zstd/Gzip/Deflate).
 - **`kilatjs/jsx`**: Zero-overhead automatic JSX runtime (`jsx`, `jsxs`, `Fragment`).
@@ -58,6 +58,13 @@ app.listen(3000);
 - **`kilatjs/mcp`**: `McpServer` for exposing typed tools & resources over MCP JSON-RPC (`mcp.mount(app, "/mcp")`).
 - **MQTT-WS & Edge Security (`kilatjs/iot`)**: Two-way MQTT over WebSocket (`app.ws("/mqtt", broker.wsHandler())`), TLS broker (`broker.listenTLS(...)`), and `mtlsAuth({ allowedCNs })` middleware.
 - **CBOR-RPC (`kilatjs/iot`)**: Lightweight binary RPC via `CborRpcServer` (`register`, `mount`) and `CborRpcClient` (`call`).
+
+### v0.6.0 Full-Stack Suite (KilatDB, OAuth2/RBAC, Storage, Rooms)
+
+- **`kilatjs/db`**: Native `bun:sqlite` `KilatDB` wrapper with `QueryBuilder` (SQLite/Postgres/MySQL dialect compilation, transactions, slow-query hooks), file-based `Migrator`, and persistent `SqliteStore`.
+- **`kilatjs/auth`**: `OAuth2Client` with `generatePKCE()` (GitHub/Google/Discord presets), `JWKSVerifier` with JWKS caching, `requireRole()` / `requirePermission()` RBAC middlewares, and `RefreshTokenManager` with rotation & reuse detection.
+- **`kilatjs/storage`**: Unified `ObjectStorage` interface with `LocalStorage` (atomic writes, path-traversal guard, HMAC presigned URLs) and zero-dependency AWS SigV4 `S3Storage` (R2/MinIO/S3).
+- **`kilatjs/rooms`**: Stateful WebSocket `RoomHub` with room join/leave/broadcast, presence tracking, and pub/sub hooks.
 
 ---
 

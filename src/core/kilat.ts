@@ -970,6 +970,79 @@ export class KilatJS<TEnv = Record<string, any>> {
         return this.routes;
     }
 
+    /**
+     * Enable Swagger UI + OpenAPI JSON at /docs and /openapi.json
+     * (parity with KilatGo App.Swagger / KilatRS App::swagger).
+     */
+    swagger(title = "KilatJS API Documentation", version = "1.0.0", description?: string): this {
+        this.globalMiddlewares.push(async (ctx: RouteContext, next: () => Promise<Response>) => {
+            const url = new URL(ctx.request.url);
+            const pathname = url.pathname;
+            if (pathname !== "/docs" && pathname !== "/openapi.json" && pathname !== "/docs/json") {
+                return next();
+            }
+            const paths: Record<string, any> = {};
+            for (const route of this.routes) {
+                if (route.path.startsWith("/docs") || route.path.startsWith("/openapi")) continue;
+                const path = route.path.replace(/:([^/]+)/g, "{$1}");
+                if (!paths[path]) paths[path] = {};
+                const method = route.method.toLowerCase();
+                const opts = route.options || {};
+                paths[path][method === "all" ? "get" : method] = {
+                    summary: opts.summary || `${route.method} ${route.path}`,
+                    description: opts.description || "",
+                    tags: opts.tags || [],
+                    parameters: route.paramNames.map((name) => ({
+                        name,
+                        in: "path",
+                        required: true,
+                        schema: { type: "string" },
+                    })),
+                    responses: {
+                        "200": {
+                            description: "Successful response",
+                            content: { "application/json": { schema: { type: "object" } } },
+                        },
+                    },
+                };
+            }
+            if (pathname === "/openapi.json" || pathname === "/docs/json") {
+                return new Response(
+                    JSON.stringify({
+                        openapi: "3.0.0",
+                        info: { title, version, ...(description ? { description } : {}) },
+                        paths,
+                    }),
+                    { headers: { "Content-Type": "application/json" } }
+                );
+            }
+            const html = `<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>${title}</title>
+    <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css" />
+</head>
+<body>
+    <div id="swagger-ui"></div>
+    <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
+    <script>
+    window.onload = function() {
+        SwaggerUIBundle({
+            url: "/openapi.json",
+            dom_id: '#swagger-ui',
+            presets: [SwaggerUIBundle.presets.apis],
+            layout: "BaseLayout"
+        });
+    };
+    </script>
+</body>
+</html>`;
+            return new Response(html, { headers: { "Content-Type": "text/html" } });
+        });
+        return this;
+    }
+
     private matchRoute(method: string, path: string, ctx: KilatContext): CompiledRoute | null {
         // 1. O(1) static route lookup
         let route: CompiledRoute | undefined;

@@ -13,7 +13,7 @@
       <a href="#top" class="brand">
         <span class="brand-mark"></span>
         <span>KilatJS</span>
-        <span class="brand-ver">v0.5.0</span>
+        <span class="brand-ver">v0.6.0</span>
       </a>
       <nav class="nav-links">
         <a href="#install">Install</a>
@@ -189,6 +189,7 @@ curl &quot;http://127.0.0.1:3000/users/42?name=kilat&quot;</pre>
             <a href="#doc-middleware">Built-in Middlewares</a>
             <a href="#doc-iot">IoT Suite (MQTT/CoAP/CBOR)</a>
             <a href="#doc-ai-jobs">Jobs, MCP, Store &amp; RPC</a>
+            <a href="#doc-fullstack">KilatDB, Auth, Storage &amp; Rooms</a>
             <a href="#doc-parity">Kilat Space Parity</a>
             <a href="#doc-architecture">Clean Architecture</a>
           </aside>
@@ -327,6 +328,39 @@ new McpServer(&quot;kilat-mcp&quot;, &quot;0.5.0&quot;)
 const rpc = new CborRpcServer().register(&quot;add&quot;, (a: number, b: number) =&gt; a + b);
 rpc.mount(app, &quot;/rpc&quot;);
 const client = new CborRpcClient(&quot;http://localhost:3000/rpc&quot;);</pre>
+</div>
+            </div>
+
+            <div class="doc-block" id="doc-fullstack">
+              <h3>KilatDB, Auth, Storage &amp; Rooms (v0.6.0)</h3>
+              <p class="lead" style="font-size:0.94rem;">Zero-dependency full-stack primitives: <code>kilatjs/db</code> (<code>bun:sqlite</code> <code>KilatDB</code>, <code>QueryBuilder</code>, <code>Migrator</code>, <code>SqliteStore</code>), <code>kilatjs/auth</code> (<code>OAuth2Client</code>, <code>generatePKCE</code>, <code>JWKSVerifier</code>, <code>requireRole</code>/<code>requirePermission</code>, <code>RefreshTokenManager</code>), <code>kilatjs/storage</code> (<code>LocalStorage</code> &amp; AWS SigV4 <code>S3Storage</code>), and <code>kilatjs/rooms</code> (<code>RoomHub</code>).</p>
+              <div class="code-wrap">
+  <div class="code-head">
+    <span>src/v06-fullstack.ts</span>
+    <button class="copy-btn" data-copy="doc-v06-code">COPY</button>
+  </div>
+  <pre id="doc-v06-code" data-lang="ts">import { KilatJS } from &quot;kilatjs/core&quot;;
+import { KilatDB, QueryBuilder, Migrator, SqliteStore } from &quot;kilatjs/db&quot;;
+import { OAuth2Client, generatePKCE, JWKSVerifier, requireRole, requirePermission, RefreshTokenManager } from &quot;kilatjs/auth&quot;;
+import { LocalStorage, S3Storage } from &quot;kilatjs/storage&quot;;
+import { RoomHub } from &quot;kilatjs/rooms&quot;;
+
+const db = new KilatDB(&quot;./app.db&quot;);
+await new Migrator(db, &quot;./migrations&quot;).up();
+const cache = new SqliteStore(db);
+const users = db.select(&quot;id&quot;, &quot;email&quot;).from(&quot;users&quot;).where(&quot;active&quot;, &quot;=&quot;, 1).all();
+
+const pkce = await generatePKCE();
+const oauth = OAuth2Client.github({ clientId: process.env.GH_ID!, clientSecret: process.env.GH_SECRET!, redirectUri: &quot;/cb&quot; });
+const jwks = new JWKSVerifier({ jwksUri: &quot;https://auth.example.com/.well-known/jwks.json&quot; });
+const tokens = new RefreshTokenManager({ store: cache });
+
+const local = new LocalStorage({ rootDir: &quot;./uploads&quot; });
+const s3 = new S3Storage({ bucket: &quot;assets&quot;, region: &quot;us-east-1&quot;, accessKeyId: &quot;...&quot;, secretAccessKey: &quot;...&quot; });
+const hub = new RoomHub&lt;{ name: string }&gt;();
+
+const app = new KilatJS();
+app.get(&quot;/admin&quot;, jwks.middleware(), requireRole(&quot;admin&quot;), requirePermission(&quot;users:write&quot;), (c) =&gt; c.json(users));</pre>
 </div>
             </div>
 
@@ -499,7 +533,7 @@ broker.handle(&quot;telemetry/+/state&quot;, ({ topic, payload }) =&gt; {
 app.ws(&quot;/mqtt&quot;, broker.wsHandler());
 app.get(&quot;/events&quot;, broker.sseBridge(&quot;telemetry/#&quot;));
 registerOTARoutes(app, &quot;/ota&quot;, {
-    manifest: { version: &quot;0.5.0&quot; },
+    manifest: { version: &quot;0.6.0&quot; },
     firmwareDir: &quot;./firmware&quot;,
 });
 
@@ -516,14 +550,14 @@ import { McpServer } from &quot;kilatjs/mcp&quot;;
 
 const app = new KilatJS();
 
-const mcp = new McpServer(&quot;kilat-ai&quot;, &quot;0.5.0&quot;)
+const mcp = new McpServer(&quot;kilat-ai&quot;, &quot;0.6.0&quot;)
     .tool(
         &quot;device.status&quot;,
         &quot;Fetch live device telemetry summary&quot;,
         { type: &quot;object&quot;, properties: { id: { type: &quot;string&quot; } }, required: [&quot;id&quot;] },
         async ({ id }: { id: string }) =&gt; ({ id, status: &quot;online&quot;, rssi: -54 })
     )
-    .resource(&quot;kilat://docs/overview&quot;, &quot;Overview&quot;, &quot;text/plain&quot;, () =&gt; &quot;KilatJS v0.5.0&quot;)
+    .resource(&quot;kilat://docs/overview&quot;, &quot;Overview&quot;, &quot;text/plain&quot;, () =&gt; &quot;KilatJS v0.6.0&quot;)
     .prompt(&quot;diagnose&quot;, &quot;Diagnose device&quot;, [{ name: &quot;id&quot;, required: true }], ({ id }) =&gt; [
         { role: &quot;user&quot;, content: { type: &quot;text&quot;, text: `Inspect telemetry for ${id}` } },
     ]);
