@@ -22,9 +22,16 @@ KilatJS is a server-first web framework inspired by the simplicity of PHP and th
 
 ---
 
-## 🚀 v0.7.0 Full-Stack, Edge, Resilience, AI & IoT Suite
+## 🚀 v0.8.0 Full-Stack, Edge, Resilience, AI & IoT Suite
 
-KilatJS v0.7.0 expands beyond SSR & core APIs with zero-dependency subpaths:
+KilatJS v0.8.0 upgrades to **Bun v1.5.0**, adds **Ahead-of-Time (AOT) compilation** (`kilat compile` / `compileAOT()`), **HTTP/2 & HTTP/3** `ListenOptions`, **Brotli (`br`)** compression, and expands beyond SSR & core APIs with zero-dependency subpaths:
+
+### v0.8.0 Bun 1.5 & AOT Compilation
+
+- **AOT Compilation (`kilat compile`)**: Compile TypeScript/JavaScript apps into standalone native executables (`kilat compile ./server.ts --outfile ./dist/server`) or slim shared-runtime binaries (`--no-compile-runtime`, run via `bun --aot-program-file`). Programmatic API: `compileAOT()`, `buildCompileArgs()`, `resolveCompileEntry()`, and `KilatServer.compileAOT()`.
+- **HTTP/2, HTTP/3 & TLS (`ListenOptions`)**: Pass `{ hostname, http2, http3, http1, tls, idleTimeout }` to `app.listen()` / `app.listenWithShutdown()` or `KilatConfig`.
+- **Brotli (`br`) Compression**: `compress()` now supports `brotliCompressSync` (`brotliQuality`, default `4`), negotiating `zstd` → `br` → `gzip` → `deflate`.
+- **Bun 1.5 Built-in Toolchain**: `bun run typecheck` (`bun check`), `bun run check:aot`, `bun run lint` (`bun lint`), `bun run fmt` (`bun fmt --check`), and `bun run compile`.
 
 - **`kilatjs/edge`**: Web-standard edge adapter + observability/resilience middlewares (`ProblemDetail`, `metrics()`, `healthcheck()`, `traceContext()`, `structuredLogger()`, `idempotency()`, `concurrencyLimiter()`, `CircuitBreaker`, `compress()` with Zstd/Gzip/Deflate).
 - **`kilatjs/jsx`**: Zero-overhead automatic JSX runtime (`jsx`, `jsxs`, `Fragment`).
@@ -98,6 +105,7 @@ Visit [http://localhost:3000](http://localhost:3000) 🎉
 | -------------------- | ----------------------------------------------- |
 | `kilat create [dir]` | Create a new project from template              |
 | `kilat dev`          | Start development server with HMR + Live Reload |
+| `kilat compile [entry]` | Compile to native executable via Bun 1.5 AOT |
 | `kilat build`        | Build for production                            |
 | `kilat serve`        | Run production server (`bun dist/server.js`)    |
 | `kilat preview`      | Preview build output                            |

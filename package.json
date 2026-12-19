@@ -1,6 +1,6 @@
 {
     "name": "kilatjs",
-    "version": "0.7.0",
+    "version": "0.8.0",
     "description": "A Bun-native, HTML-first framework that renders real pages, treats UI frameworks as renderers, and makes SEO the default.",
     "main": "dist/index.js",
     "types": "dist/index.d.ts",
@@ -92,7 +92,7 @@
     ],
     "scripts": {
         "build": "bun run build:lib && bun run build:types",
-        "build:lib": "cd src && bun build index.ts cli.ts core/index.ts core/kilat.ts core/types.ts core/router.ts edge/index.ts iot/index.ts store/index.ts jobs/index.ts mcp/index.ts db/index.ts auth/index.ts storage/index.ts rooms/index.ts view/index.ts jsx/jsx-runtime.ts middleware/cors.ts middleware/jwt.ts middleware/swagger.ts middleware/production.ts middleware/hono.ts middleware/resilience.ts helpers/index.ts --outdir ../dist --external react --external react-dom --external fs --external path --external bun --external bun:sqlite --external node:fs/promises --external node:path",
+        "build:lib": "cd src && bun build index.ts cli.ts core/index.ts core/kilat.ts core/types.ts core/router.ts edge/index.ts iot/index.ts store/index.ts jobs/index.ts mcp/index.ts db/index.ts auth/index.ts storage/index.ts rooms/index.ts view/index.ts jsx/jsx-runtime.ts middleware/cors.ts middleware/jwt.ts middleware/swagger.ts middleware/production.ts middleware/hono.ts middleware/resilience.ts helpers/index.ts --outdir ../dist --external react --external react-dom --external fs --external path --external bun --external bun:sqlite --external node:fs/promises --external node:path --external node:zlib",
         "prepare": "bun run build:lib",
         "build:types": "tsc --declaration --emitDeclarationOnly --outDir ./dist",
         "build:example": "cd example && bun run ../src/cli.ts build",
@@ -102,7 +102,12 @@
         "dev:watch": "bun --watch run build:lib",
         "watch": "bun --watch run build:lib",
         "test": "bun test",
-        "typecheck": "tsc --noEmit",
+        "typecheck": "bun check",
+        "check:aot": "bun check --aot src/cli.ts",
+        "lint": "bun lint src",
+        "fmt": "bun fmt --check src",
+        "compile": "bun compile --aot-allow-code-from-disk src/cli.ts --outfile dist/kilat",
+        "compile:slim": "bun compile --no-compile-runtime --aot-allow-code-from-disk src/cli.ts --outfile dist/kilat.aot",
         "prepublishOnly": "bun run build"
     },
     "keywords": [
@@ -128,13 +133,13 @@
         "@types/react": "^19.3.4",
         "@types/react-dom": "^19.3.0",
         "autoprefixer": "^10.7.1",
-        "bun-types": "^1.4.5",
+        "bun-types": "^1.5.0",
         "postcss": "^8.5.35",
         "tailwindcss": "^4.3.5",
         "typescript": "^7.0.2"
     },
     "engines": {
-        "bun": ">=1.0.0"
+        "bun": ">=1.5.0"
     },
     "repository": {
         "type": "git",

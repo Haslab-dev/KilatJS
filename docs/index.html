@@ -13,7 +13,7 @@
       <a href="#top" class="brand">
         <span class="brand-mark"></span>
         <span>KilatJS</span>
-        <span class="brand-ver">v0.7.0</span>
+        <span class="brand-ver">v0.8.0</span>
       </a>
       <nav class="nav-links">
         <a href="#install">Install</a>
@@ -34,8 +34,8 @@
       <div class="wrap hero-grid">
         <div>
           <div class="hero-meta">
-            <span>Bun 1.4+ · TypeScript 7 · React 19</span>
-            <span>HonoJS v4 + Edge + IoT + MCP</span>
+            <span>Bun 1.5+ · TypeScript 7 · React 19</span>
+            <span>AOT Compile · HTTP/2 · Edge · IoT · MCP</span>
             <span>MIT License</span>
           </div>
           <h1>AOT Bun-Native Speed. Full-Stack, Edge &amp; IoT.</h1>
@@ -105,7 +105,7 @@
         <div class="grid-2">
           <div>
             <h3>Prerequisites</h3>
-            <p class="lead" style="font-size:0.92rem;margin-bottom:12px;">Bun 1.2+ (tested on Bun 1.4.4).</p>
+            <p class="lead" style="font-size:0.92rem;margin-bottom:12px;">Bun 1.5+ (tested on Bun 1.5.0 with AOT compilation).</p>
             <div class="code-wrap">
   <div class="code-head">
     <span>Terminal — Install</span>
@@ -191,6 +191,7 @@ curl &quot;http://127.0.0.1:3000/users/42?name=kilat&quot;</pre>
             <a href="#doc-ai-jobs">Jobs, MCP, Store &amp; RPC</a>
             <a href="#doc-fullstack">KilatDB, Auth, Storage &amp; Rooms</a>
             <a href="#doc-view">Web Routing &amp; KilatView</a>
+            <a href="#doc-aot">Bun 1.5 AOT &amp; HTTP/2</a>
             <a href="#doc-parity">Kilat Space Parity</a>
             <a href="#doc-architecture">Clean Architecture</a>
           </aside>
@@ -235,12 +236,12 @@ app.get(&quot;/session&quot;, async (c) =&gt; {
 
             <div class="doc-block" id="doc-middleware">
               <h3>Built-in Production Middlewares</h3>
-              <p class="lead" style="font-size:0.94rem;">Zero-dependency middlewares for security, Zstd compression, observability, fault tolerance, and webhook verification.</p>
+              <p class="lead" style="font-size:0.94rem;">Zero-dependency middlewares for security, Zstd/Brotli compression, observability, fault tolerance, and webhook verification.</p>
               <div class="table-wrap">
                 <table>
                   <thead><tr><th>Middleware / Primitive</th><th>Purpose</th><th>Usage</th></tr></thead>
                   <tbody>
-                    <tr><td><code>compress()</code></td><td>Native Zstd (<code>zstd</code>), Gzip &amp; Deflate response compression</td><td><code>app.use(compress())</code></td></tr>
+                    <tr><td><code>compress()</code></td><td>Native Zstd (<code>zstd</code>), Brotli (<code>br</code>), Gzip &amp; Deflate compression</td><td><code>app.use(compress())</code></td></tr>
                     <tr><td><code>metrics()</code></td><td>Prometheus-compatible <code>/metrics</code> request counters &amp; latency histograms</td><td><code>app.use(metrics({ path: &quot;/metrics&quot; }))</code></td></tr>
                     <tr><td><code>healthcheck()</code></td><td>Kubernetes-ready <code>/livez</code> &amp; <code>/readyz</code> probes + RFC 7807 <code>ProblemDetail</code></td><td><code>app.use(healthcheck())</code></td></tr>
                     <tr><td><code>traceContext()</code></td><td>W3C <code>traceparent</code> propagation &amp; span ID injection</td><td><code>app.use(traceContext())</code></td></tr>
@@ -401,6 +402,34 @@ app.domain(&quot;{tenant}.example.com&quot;, (sub) =&gt; {
 </div>
             </div>
 
+            <div class="doc-block" id="doc-aot">
+              <h3>Bun 1.5 AOT Compilation &amp; HTTP/2 (v0.8.0)</h3>
+              <p class="lead" style="font-size:0.94rem;">Compile KilatJS apps into standalone native machine-code executables via <code>kilat compile</code> or <code>compileAOT()</code>, emit slim <code>--no-compile-runtime</code> bundles, serve HTTP/2 &amp; HTTP/3 via <code>ListenOptions</code>, and negotiate Brotli (<code>br</code>) compression in <code>compress()</code>.</p>
+              <div class="code-wrap">
+  <div class="code-head">
+    <span>src/aot-http2.ts &amp; Terminal</span>
+    <button class="copy-btn" data-copy="doc-aot-code">COPY</button>
+  </div>
+  <pre id="doc-aot-code" data-lang="ts">import { KilatJS, compress } from &quot;kilatjs/core&quot;;
+import { compileAOT } from &quot;kilatjs&quot;;
+
+const app = new KilatJS();
+app.use(compress({ brotliQuality: 4 })); // zstd -&gt; br -&gt; gzip -&gt; deflate
+app.get(&quot;/hello&quot;, (c) =&gt; c.json({ ok: true, bun: Bun.version }));
+
+app.listen(3000, {
+    hostname: &quot;0.0.0.0&quot;,
+    http2: true,
+    idleTimeout: 30,
+});
+
+// CLI:
+// kilat compile ./server.ts --outfile ./dist/server
+// kilat compile ./server.ts --no-compile-runtime --outfile ./dist/server.aot
+// bun --aot-program-file ./dist/server.aot</pre>
+</div>
+            </div>
+
             <div class="doc-block" id="doc-parity">
               <h3>Kilat Space Parity Matrix</h3>
               <p class="lead" style="font-size:0.94rem;">Consistent architecture, primitives, and ergonomics across the Kilat Web API Family.</p>
@@ -410,7 +439,7 @@ app.domain(&quot;{tenant}.example.com&quot;, (sub) =&gt; {
                   <tbody>
                     <tr><td>Core Router &amp; AOT</td><td><code>KilatJS</code> (Bun.serve AOT)</td><td><code>kilat.Engine</code></td><td><code>KilatApp</code> (Axum/Hyper)</td><td><code>KilatPy</code> (ASGI)</td></tr>
                     <tr><td>Edge / Portable Runtime</td><td><code>kilatjs/edge</code> + <code>kilatjs/jsx</code></td><td>Standard <code>net/http</code></td><td><code>no_std</code> / WasmEdge</td><td>ASGI / Workers</td></tr>
-                    <tr><td>Compression &amp; Probes</td><td>Zstd <code>compress()</code>, <code>metrics()</code>, <code>healthcheck()</code></td><td>Gzip/Zstd, Prometheus, Probes</td><td>Tower Zstd, Metrics, Probes</td><td>Gzip/Zstd, Metrics, Probes</td></tr>
+                    <tr><td>Compression &amp; Probes</td><td>Zstd/Brotli <code>compress()</code>, <code>metrics()</code>, <code>healthcheck()</code></td><td>Gzip/Zstd, Prometheus, Probes</td><td>Tower Zstd, Metrics, Probes</td><td>Gzip/Zstd, Metrics, Probes</td></tr>
                     <tr><td>Resilience</td><td><code>CircuitBreaker</code>, <code>idempotency()</code>, <code>concurrencyLimiter()</code></td><td><code>CircuitBreaker</code>, Idempotency, Limiter</td><td><code>CircuitBreaker</code>, Idempotency, Limiter</td><td><code>CircuitBreaker</code>, Idempotency, Limiter</td></tr>
                     <tr><td>Observability</td><td><code>traceContext()</code>, <code>structuredLogger()</code>, <code>ProblemDetail</code></td><td>W3C Trace, JSON Log, RFC 7807</td><td>Tracing, JSON Log, RFC 7807</td><td>TraceContext, StructLog, RFC 7807</td></tr>
                     <tr><td>IoT Protocols</td><td><code>MqttBroker</code> (TCP/TLS/WS), <code>CoapRouter</code>, CBOR, Shadow, OTA</td><td>MQTT, CoAP, CBOR, Shadow, OTA</td><td>MQTT, CoAP, CBOR, Shadow, OTA</td><td>MQTT, CoAP, CBOR, Shadow, OTA</td></tr>
@@ -570,7 +599,7 @@ broker.handle(&quot;telemetry/+/state&quot;, ({ topic, payload }) =&gt; {
 app.ws(&quot;/mqtt&quot;, broker.wsHandler());
 app.get(&quot;/events&quot;, broker.sseBridge(&quot;telemetry/#&quot;));
 registerOTARoutes(app, &quot;/ota&quot;, {
-    manifest: { version: &quot;0.7.0&quot; },
+    manifest: { version: &quot;0.8.0&quot; },
     firmwareDir: &quot;./firmware&quot;,
 });
 
@@ -587,14 +616,14 @@ import { McpServer } from &quot;kilatjs/mcp&quot;;
 
 const app = new KilatJS();
 
-const mcp = new McpServer(&quot;kilat-ai&quot;, &quot;0.7.0&quot;)
+const mcp = new McpServer(&quot;kilat-ai&quot;, &quot;0.8.0&quot;)
     .tool(
         &quot;device.status&quot;,
         &quot;Fetch live device telemetry summary&quot;,
         { type: &quot;object&quot;, properties: { id: { type: &quot;string&quot; } }, required: [&quot;id&quot;] },
         async ({ id }: { id: string }) =&gt; ({ id, status: &quot;online&quot;, rssi: -54 })
     )
-    .resource(&quot;kilat://docs/overview&quot;, &quot;Overview&quot;, &quot;text/plain&quot;, () =&gt; &quot;KilatJS v0.7.0&quot;)
+    .resource(&quot;kilat://docs/overview&quot;, &quot;Overview&quot;, &quot;text/plain&quot;, () =&gt; &quot;KilatJS v0.8.0&quot;)
     .prompt(&quot;diagnose&quot;, &quot;Diagnose device&quot;, [{ name: &quot;id&quot;, required: true }], ({ id }) =&gt; [
         { role: &quot;user&quot;, content: { type: &quot;text&quot;, text: `Inspect telemetry for ${id}` } },
     ]);

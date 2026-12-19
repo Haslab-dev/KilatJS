@@ -107,6 +107,35 @@ export interface TailwindConfig {
     configPath?: string;
 }
 
+export interface AOTConfig {
+    /** Output path for the compiled executable (default: "<outDir>/server" or "<outDir>/server.aot") */
+    outfile?: string;
+    /** Extra files or directories to embed via --asset */
+    assets?: string[];
+    /** Remove unused Bun/Node.js APIs (--trim) */
+    trim?: boolean;
+    /** Emit only compiled code without bundling the Bun runtime (--no-compile-runtime) */
+    noCompileRuntime?: boolean;
+    /** Allow dynamic import()/require() to load modules from disk (--aot-allow-code-from-disk) */
+    allowCodeFromDisk?: boolean;
+    /** Target platform for cross-compilation (e.g., "bun-linux-x64", "bun-darwin-arm64") */
+    target?: string;
+    /** AOT slow-path analysis report (e.g., "json", "guards", "trim") */
+    explain?: string;
+    /** Memory safety hardening mode */
+    harden?: "proof-checks" | "bounds-checks";
+    /** Strip function names and source locations into <outfile>.map */
+    obfuscate?: boolean;
+    /** Enable production mode (default: true in Bun 1.5) */
+    production?: boolean;
+    /** Disable embedding function source text */
+    noFunctionSource?: boolean;
+    /** Record profile order file at runtime */
+    recordOrder?: boolean;
+    /** Profile order file(s) to optimize code/data layout */
+    order?: string[];
+}
+
 export interface KilatConfig {
     /** App source directory (e.g., "./src"). Auto-detects routes/ or pages/ inside */
     appDir: string;
@@ -124,6 +153,18 @@ export interface KilatConfig {
     ssrRoot?: boolean;
     /** Global middlewares applied to all routes */
     middlewares?: Middleware[];
+    /** Enable HTTP/2 in Bun.serve (Bun 1.5+) */
+    http2?: boolean;
+    /** Enable HTTP/3 (QUIC) in Bun.serve (requires tls) */
+    http3?: boolean;
+    /** Enable/disable HTTP/1.1 in Bun.serve (default: true) */
+    http1?: boolean;
+    /** TLS configuration for HTTPS / HTTP/2 ALPN / HTTP/3 */
+    tls?: any;
+    /** Connection idle timeout in seconds */
+    idleTimeout?: number;
+    /** Bun 1.5 Ahead-of-Time (AOT) compilation options */
+    aot?: AOTConfig;
 }
 
 // Helper type for loader data

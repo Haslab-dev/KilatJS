@@ -1,6 +1,25 @@
 import { Middleware, RouteContext, ServerGlobalState, ViewEngine, RouteInfo } from "./types";
 import { ProblemDetail } from "../helpers";
 
+export interface ListenOptions {
+    /** Hostname to bind to (e.g., "0.0.0.0" or "localhost") */
+    hostname?: string;
+    /** Enable HTTP/2 on the same port (Bun 1.5+) */
+    http2?: boolean;
+    /** Enable HTTP/3 (QUIC) on the same port (requires tls) */
+    http3?: boolean;
+    /** Enable/disable HTTP/1.1 (default: true) */
+    http1?: boolean;
+    /** TLS options for HTTPS / HTTP/2 ALPN / HTTP/3 */
+    tls?: any;
+    /** Idle connection timeout in seconds */
+    idleTimeout?: number;
+    /** Enable Bun development mode */
+    development?: boolean;
+    /** Optional callback invoked when the server starts listening */
+    callback?: (server: any) => void;
+}
+
 /**
  * Standard Schema V1 interface (compatible with Zod, Valibot, ArkType, TypeBox, etc.)
  */
@@ -1987,9 +2006,13 @@ export class KilatJS<TEnv = Record<string, any>> {
     }
 
     /**
-     * Start the standalone server
+     * Start the standalone server (supports Bun 1.5 HTTP/2, HTTP/3, TLS, and native routes)
      */
-    listen(port: number = 3000, callback?: (server: any) => void) {
+    listen(port: number = 3000, callbackOrOptions?: ((server: any) => void) | ListenOptions) {
+        const opts: ListenOptions =
+            typeof callbackOrOptions === "function"
+                ? { callback: callbackOrOptions }
+                : callbackOrOptions || {};
         const nativeRoutes = this.buildNativeRoutes();
         const wsRoutes = this.wsRoutes;
 
@@ -2015,20 +2038,27 @@ export class KilatJS<TEnv = Record<string, any>> {
             port,
             fetch: (req: Request, srv: any) => this.fetch(req, srv),
         };
+        if (opts.hostname !== undefined) serveOpts.hostname = opts.hostname;
+        if (opts.http2 !== undefined) serveOpts.http2 = opts.http2;
+        if (opts.http3 !== undefined) serveOpts.http3 = opts.http3;
+        if (opts.http1 !== undefined) serveOpts.http1 = opts.http1;
+        if (opts.tls !== undefined) serveOpts.tls = opts.tls;
+        if (opts.idleTimeout !== undefined) serveOpts.idleTimeout = opts.idleTimeout;
+        if (opts.development !== undefined) serveOpts.development = opts.development;
         if (nativeRoutes) serveOpts.routes = nativeRoutes;
         if (websocketConfig) serveOpts.websocket = websocketConfig;
 
         const server = Bun.serve(serveOpts);
 
-        if (callback) callback(server);
+        if (opts.callback) opts.callback(server);
         return server;
     }
 
     /**
      * Start the server with automatic graceful shutdown on SIGINT / SIGTERM.
      */
-    listenWithShutdown(port: number = 3000, callback?: (server: any) => void) {
-        const server = this.listen(port, callback);
+    listenWithShutdown(port: number = 3000, callbackOrOptions?: ((server: any) => void) | ListenOptions) {
+        const server = this.listen(port, callbackOrOptions);
         const shutdown = () => {
             try {
                 server.stop();

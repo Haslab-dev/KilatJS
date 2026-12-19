@@ -1,5 +1,20 @@
 # Changelog — KilatJS
 
+## [0.8.0] - 2026-12-19
+
+### Added
+- **Bun v1.5.0 Ahead-of-Time (AOT) Compilation (`kilat compile`, `kilatjs`)**:
+  - New `kilat compile [entry]` CLI command wrapping `bun compile` with support for `--outfile`, `--target`, `--asset` (auto-attaches `publicDir`), `--trim`, `--no-compile-runtime` (slim shared-runtime `.aot` bundles), `--aot-allow-code-from-disk`, `--explain`, `--aot-harden`, `--obfuscate`, `--production`, and `--development`.
+  - Programmatic API: `compileAOT()`, `buildCompileArgs()`, `resolveCompileEntry()`, `KilatServer.compileAOT()`, and `AOTConfig` in `KilatConfig`.
+- **HTTP/2, HTTP/3 & TLS Server Options (`kilatjs/core`, `KilatServer`)**:
+  - New `ListenOptions` (`hostname`, `http2`, `http3`, `http1`, `tls`, `idleTimeout`, `development`, `callback`) supported by `app.listen()`, `app.listenWithShutdown()`, and `KilatConfig`.
+- **Brotli (`br`) Compression (`compress()`)**:
+  - Added native `brotliCompressSync` support (configurable `brotliQuality`, default `4`) in `compress()`, negotiating `zstd` → `br` → `gzip` → `deflate`.
+
+### Changed
+- Upgraded `bun-types` to `^1.5.0` and `engines.bun` to `>=1.5.0`.
+- Switched `typecheck` script to native `bun check` and added `check:aot`, `lint` (`bun lint`), `fmt` (`bun fmt --check`), `compile`, and `compile:slim`.
+
 ## [0.7.0] - 2026-12-16
 
 ### Added

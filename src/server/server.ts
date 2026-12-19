@@ -3,6 +3,7 @@ import { KilatConfig } from "../core/types";
 import { dirname } from "path";
 import { existsSync, statSync } from "fs";
 import { startLiveReload, notifyReload, watchDirectory } from "./live-reload";
+import { compileAOT as runCompileAOT, type AOTCompileOptions, type AOTCompileResult } from "./aot";
 
 export class KilatServer {
     private router: Router;
@@ -166,11 +167,11 @@ export class KilatServer {
             }
         }
 
-        // Use Bun.serve with development mode for HMR
-        const server = Bun.serve({
+        // Use Bun.serve with development mode for HMR and optional Bun 1.5 HTTP/2 / HTTP/3
+        const serveOpts: any = {
             port: config.port || 3000,
             hostname: config.hostname || "localhost",
-            
+
             // Enable Bun's native development features including HMR
             development: config.dev ? {
                 hmr: true,
@@ -184,7 +185,14 @@ export class KilatServer {
             async fetch(request: Request) {
                 return router.handleRequest(request);
             },
-        });
+        };
+        if (config.http2 !== undefined) serveOpts.http2 = config.http2;
+        if (config.http3 !== undefined) serveOpts.http3 = config.http3;
+        if (config.http1 !== undefined) serveOpts.http1 = config.http1;
+        if (config.tls !== undefined) serveOpts.tls = config.tls;
+        if (config.idleTimeout !== undefined) serveOpts.idleTimeout = config.idleTimeout;
+
+        const server = Bun.serve(serveOpts);
 
         if (config.dev) {
             // Clean dev output
@@ -270,8 +278,21 @@ export class KilatServer {
    Output: ${this.config.outDir}
    
    Start: bun ${this.config.outDir}/server.js
+   AOT:   kilat compile
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 `);
+    }
+
+    /**
+     * Compile the application ahead-of-time into a standalone native executable using Bun 1.5.
+     */
+    async compileAOT(overrides: AOTCompileOptions = {}): Promise<AOTCompileResult> {
+        return runCompileAOT({
+            ...this.config.aot,
+            outDir: this.config.outDir,
+            publicDir: this.config.publicDir,
+            ...overrides,
+        });
     }
 
     /**

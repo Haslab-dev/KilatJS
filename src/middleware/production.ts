@@ -1,4 +1,5 @@
 import { resolve, sep } from "path";
+import { brotliCompressSync, constants as zlibConstants } from "node:zlib";
 import { Middleware } from "../core/types";
 import type { Store } from "../store";
 
@@ -183,13 +184,16 @@ export const timeout = (options: TimeoutOptions = {}): Middleware => {
 
 export interface CompressOptions {
     minBytes?: number;
+    /** Brotli compression quality (0-11, default: 4 for fast streaming responses) */
+    brotliQuality?: number;
 }
 
 /**
- * Multi-encoding Compression middleware using Bun's native Zstd, Gzip, and Deflate.
+ * Multi-encoding Compression middleware using Bun 1.5's native Zstd, Brotli (30x faster), Gzip, and Deflate.
  */
 export const compress = (options: CompressOptions = {}): Middleware => {
     const minBytes = options.minBytes ?? 256;
+    const brotliQuality = options.brotliQuality ?? 4;
     return async (ctx, next) => {
         const res = await next();
         const acceptEncoding = ctx.request.headers.get("accept-encoding") || "";
@@ -198,9 +202,10 @@ export const compress = (options: CompressOptions = {}): Middleware => {
         }
 
         const wantsZstd = acceptEncoding.includes("zstd") && typeof (Bun as any).zstdCompressSync === "function";
+        const wantsBrotli = acceptEncoding.includes("br");
         const wantsGzip = acceptEncoding.includes("gzip");
         const wantsDeflate = acceptEncoding.includes("deflate");
-        if (!wantsZstd && !wantsGzip && !wantsDeflate) {
+        if (!wantsZstd && !wantsBrotli && !wantsGzip && !wantsDeflate) {
             return res;
         }
 
@@ -213,11 +218,18 @@ export const compress = (options: CompressOptions = {}): Middleware => {
             });
         }
 
-        let compressed: Uint8Array<ArrayBuffer>;
+        let compressed: Uint8Array;
         let encoding: string;
         if (wantsZstd) {
             compressed = (Bun as any).zstdCompressSync(raw);
             encoding = "zstd";
+        } else if (wantsBrotli) {
+            compressed = brotliCompressSync(raw, {
+                params: {
+                    [zlibConstants.BROTLI_PARAM_QUALITY]: brotliQuality,
+                },
+            });
+            encoding = "br";
         } else if (wantsGzip) {
             compressed = Bun.gzipSync(raw);
             encoding = "gzip";
@@ -231,7 +243,7 @@ export const compress = (options: CompressOptions = {}): Middleware => {
         headers.set("Vary", "Accept-Encoding");
         headers.delete("Content-Length");
 
-        return new Response(compressed, {
+        return new Response(compressed as any, {
             status: res.status,
             statusText: res.statusText,
             headers,

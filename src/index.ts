@@ -6,9 +6,17 @@ export { KilatServer } from "./server/server";
 export { ReactAdapter } from "./adapters/react";
 export { HTMXAdapter, type HTMXResponseOptions } from "./adapters/htmx";
 export { startLiveReload, stopLiveReload, notifyReload } from "./server/live-reload";
+export {
+    compileAOT,
+    buildCompileArgs,
+    resolveCompileEntry,
+    type AOTCompileOptions,
+    type AOTCompileResult,
+} from "./server/aot";
 export * from "./core/types";
 
 import { KilatServer } from "./server/server";
+import { compileAOT } from "./server/aot";
 import { KilatConfig, TailwindConfig } from "./core/types";
 
 /**
@@ -88,7 +96,7 @@ export async function runCLI(args: string[] = process.argv.slice(2)) {
     const command = args[0];
     
     if (!command) {
-        console.error("Please specify a command: dev or build");
+        console.error("Please specify a command: dev, build, compile, serve, preview, or init");
         process.exit(1);
     }
 
@@ -124,6 +132,100 @@ export async function runCLI(args: string[] = process.argv.slice(2)) {
         case "build":
             await buildStatic(config);
             break;
+
+        case "compile": {
+            // Parse CLI flags for Bun 1.5 AOT compilation
+            const compileArgs = args.slice(1);
+            let entry: string | undefined;
+            let outfile: string | undefined = config.aot?.outfile;
+            let target: string | undefined = config.aot?.target;
+            let explain: string | undefined = config.aot?.explain;
+            let harden = config.aot?.harden;
+            const assets: string[] = [...(config.aot?.assets || [])];
+            let trim = config.aot?.trim ?? false;
+            let noCompileRuntime = config.aot?.noCompileRuntime ?? false;
+            let allowCodeFromDisk = config.aot?.allowCodeFromDisk ?? false;
+            let obfuscate = config.aot?.obfuscate ?? false;
+            let production = config.aot?.production ?? true;
+
+            for (let i = 0; i < compileArgs.length; i++) {
+                const arg = compileArgs[i];
+                if (arg === "--outfile" && compileArgs[i + 1]) {
+                    outfile = compileArgs[++i];
+                } else if (arg.startsWith("--outfile=")) {
+                    outfile = arg.slice("--outfile=".length);
+                } else if (arg === "--target" && compileArgs[i + 1]) {
+                    target = compileArgs[++i];
+                } else if (arg.startsWith("--target=")) {
+                    target = arg.slice("--target=".length);
+                } else if (arg === "--asset" && compileArgs[i + 1]) {
+                    assets.push(compileArgs[++i]);
+                } else if (arg.startsWith("--asset=")) {
+                    assets.push(arg.slice("--asset=".length));
+                } else if (arg === "--explain" && compileArgs[i + 1]) {
+                    explain = compileArgs[++i];
+                } else if (arg.startsWith("--explain=")) {
+                    explain = arg.slice("--explain=".length);
+                } else if (arg === "--aot-harden" && compileArgs[i + 1]) {
+                    harden = compileArgs[++i] as "proof-checks" | "bounds-checks";
+                } else if (arg.startsWith("--aot-harden=")) {
+                    harden = arg.slice("--aot-harden=".length) as "proof-checks" | "bounds-checks";
+                } else if (arg === "--trim") {
+                    trim = true;
+                } else if (arg === "--no-compile-runtime") {
+                    noCompileRuntime = true;
+                } else if (arg === "--aot-allow-code-from-disk") {
+                    allowCodeFromDisk = true;
+                } else if (arg === "--obfuscate") {
+                    obfuscate = true;
+                } else if (arg === "--development") {
+                    production = false;
+                } else if (arg === "--production") {
+                    production = true;
+                } else if (!arg.startsWith("-") && !entry) {
+                    entry = arg;
+                }
+            }
+
+            console.log("\n⚡ KilatJS AOT Compilation (Bun compile)\n");
+            const result = await compileAOT({
+                ...config.aot,
+                entry,
+                outDir: config.outDir || "./dist",
+                publicDir: config.publicDir,
+                outfile,
+                assets,
+                trim,
+                noCompileRuntime,
+                allowCodeFromDisk,
+                target,
+                explain,
+                harden,
+                obfuscate,
+                production,
+            });
+
+            if (result.exitCode !== 0) {
+                console.error(`\n❌ AOT compilation failed (exit code ${result.exitCode})`);
+                process.exit(result.exitCode);
+            }
+
+            const sizeInfo = result.sizeBytes !== undefined
+                ? ` (${(result.sizeBytes / (1024 * 1024)).toFixed(2)} MB)`
+                : "";
+            const runCmd = noCompileRuntime
+                ? `bun --aot-program-file ${result.outfile}`
+                : result.outfile;
+            console.log(`
+✅ AOT Build Complete! (${(result.durationMs / 1000).toFixed(2)}s)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+   Entry:  ${result.entry}
+   Output: ${result.outfile}${sizeInfo}
+   Run:    ${runCmd}
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+`);
+            break;
+        }
 
         case "serve":
             // Run the production server from dist
@@ -420,7 +522,7 @@ Create \`routes/api/resource.ts\`.
             
         default:
             console.error(`Unknown command: ${command}`);
-            console.log("Available commands: dev, build, serve, preview");
+            console.log("Available commands: dev, build, compile, serve, preview, init");
             process.exit(1);
     }
 }
@@ -430,6 +532,7 @@ const Kilat = {
     createKilat,
     startDevServer,
     buildStatic,
+    compileAOT,
     defineConfig,
     defineLoader,
     defineMeta,
