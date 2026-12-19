@@ -53,27 +53,39 @@
 
         <aside class="bench-panel">
           <div class="bench-head">
-            <h3>wrk Benchmark (GET /json)</h3>
-            <span class="mono">Apple M3 · Bun 1.4.4 · wrk -t4 -c64 -d3s</span>
+            <h3>wrk Benchmark (Bun 1.5.0 · GET /json)</h3>
+            <span class="mono">Apple M3 · Bun 1.5.0 · wrk -t4 -c64 -d3s</span>
           </div>
           <div class="bench-row primary">
   <div class="bench-label">
-    <strong>KilatJS (AOT Native Routes)</strong>
-    <span>122,954 req/s &middot; 518us avg</span>
+    <strong>KilatJS v0.8.0 (AOT)</strong>
+    <span>34,359 req/s &middot; 1.86ms avg</span>
   </div>
   <div class="bench-track"><div class="bench-fill" style="width:100.0%"></div></div>
 </div><div class="bench-row">
   <div class="bench-label">
-    <strong>Hono (Bun 1.4.4)</strong>
-    <span>115,674 req/s &middot; 552us avg</span>
+    <strong>KilatJS v0.8.0 (JIT)</strong>
+    <span>34,107 req/s &middot; 1.86ms avg</span>
   </div>
-  <div class="bench-track"><div class="bench-fill" style="width:94.1%"></div></div>
+  <div class="bench-track"><div class="bench-fill" style="width:99.3%"></div></div>
 </div><div class="bench-row">
   <div class="bench-label">
-    <strong>ElysiaJS (Bun 1.4.4)</strong>
-    <span>113,915 req/s &middot; 584us avg</span>
+    <strong>ElysiaJS 1.4.33 (JIT)</strong>
+    <span>33,170 req/s &middot; 1.93ms avg</span>
   </div>
-  <div class="bench-track"><div class="bench-fill" style="width:92.6%"></div></div>
+  <div class="bench-track"><div class="bench-fill" style="width:96.5%"></div></div>
+</div><div class="bench-row">
+  <div class="bench-label">
+    <strong>ElysiaJS 1.4.33 (AOT)</strong>
+    <span>32,224 req/s &middot; 1.98ms avg</span>
+  </div>
+  <div class="bench-track"><div class="bench-fill" style="width:93.8%"></div></div>
+</div><div class="bench-row">
+  <div class="bench-label">
+    <strong>Hono 5.0.3 (JIT)</strong>
+    <span>30,404 req/s &middot; 2.17ms avg</span>
+  </div>
+  <div class="bench-track"><div class="bench-fill" style="width:88.5%"></div></div>
 </div>
         </aside>
       </div>
@@ -82,7 +94,7 @@
         <div class="card">
   <span class="card-index">01</span>
   <h3>AOT Bun.serve Compilation</h3>
-  <p>Compiles routes ahead-of-time into Bun&#x27;s native Zig route table, leading the Bun ecosystem on GET /json (122.9K req/s) and POST /json (95.3K req/s).</p>
+  <p>Compiles routes into Bun&#x27;s native Zig route table and supports Bun 1.5 AOT compilation (<code>bun compile</code>): 4.4 MB vs 8.2 MB (.aot) and up to +63% faster POST /json AOT vs ElysiaJS 1.4.33.</p>
 </div>
 <div class="card">
   <span class="card-index">02</span>
@@ -428,6 +440,21 @@ app.listen(3000, {
 // kilat compile ./server.ts --no-compile-runtime --outfile ./dist/server.aot
 // bun --aot-program-file ./dist/server.aot</pre>
 </div>
+              <div class="table-wrap" style="margin-top:16px;">
+                <table>
+                  <thead><tr><th>Metric (Bun 1.5.0 · Apple M3)</th><th>KilatJS v0.8.0 (AOT)</th><th>ElysiaJS 1.4.33 (AOT)</th><th>KilatJS (JIT)</th><th>ElysiaJS (JIT)</th><th>Hono 5.0.3 (JIT)</th></tr></thead>
+                  <tbody>
+                    <tr><td><code>GET /</code></td><td><strong>34,685 req/s</strong></td><td>32,785 req/s</td><td><strong>34,560 req/s</strong></td><td>33,300 req/s</td><td>32,710 req/s</td></tr>
+                    <tr><td><code>GET /json</code></td><td><strong>34,359 req/s</strong></td><td>32,224 req/s</td><td><strong>34,107 req/s</strong></td><td>33,170 req/s</td><td>30,404 req/s</td></tr>
+                    <tr><td><code>GET /id/:id?name=</code></td><td><strong>32,846 req/s</strong></td><td>32,280 req/s</td><td><strong>33,393 req/s</strong></td><td>33,020 req/s</td><td>31,996 req/s</td></tr>
+                    <tr><td><code>GET /api/v1/target/:id</code></td><td><strong>32,462 req/s</strong></td><td>25,689 req/s</td><td>32,900 req/s</td><td><strong>33,487 req/s</strong></td><td>31,726 req/s</td></tr>
+                    <tr><td><code>POST /json</code></td><td><strong>32,108 req/s</strong></td><td>19,677 req/s</td><td><strong>33,145 req/s</strong></td><td>32,061 req/s</td><td>32,399 req/s</td></tr>
+                    <tr><td>AOT Modules / Lines</td><td><strong>3 / 2,446</strong></td><td>327 / 28,190</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td></tr>
+                    <tr><td>AOT Binary (<code>--no-compile-runtime</code>)</td><td><strong>4.4 MB</strong> (202 ms)</td><td>8.2 MB (321 ms)</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <p class="lead" style="font-size:0.82rem;margin-top:8px;">Measured on Apple M3 (8 cores, load avg ~3.0), Bun 1.5.0, <code>wrk -t4 -c64 -d3s</code>. AOT compiled with <code>bun compile --no-compile-runtime</code>.</p>
             </div>
 
             <div class="doc-block" id="doc-parity">

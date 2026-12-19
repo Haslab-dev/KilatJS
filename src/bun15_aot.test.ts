@@ -32,6 +32,7 @@ describe("Bun 1.5 Upgrade & AOT Compilation", () => {
 
         expect(args).toEqual([
             "compile",
+            "--no-script",
             "./server.ts",
             "--outfile",
             "./dist/my-app",

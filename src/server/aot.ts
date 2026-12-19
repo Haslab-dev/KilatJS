@@ -38,7 +38,7 @@ export function buildCompileArgs(
         : `${outDir}/server`;
     const outfile = options.outfile || defaultOutfile;
 
-    const args: string[] = ["compile", entry, "--outfile", outfile];
+    const args: string[] = ["compile", "--no-script", entry, "--outfile", outfile];
 
     if (options.production === false) {
         args.push("--development");
